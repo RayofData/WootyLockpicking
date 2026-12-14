@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-ADDON = ROOT / "WootyLockpicking"
+ADDON = ROOT
 TOC = ADDON / "WootyLockpicking.toc"
 EXTRAS = ("Bindings.xml", "README.txt", "LICENSE-Wooty.txt", "BETA-CHECKLIST.txt",
           "Media/wooty-lock.tga", "Media/wootywoot.tga", "Media/video-play.tga",
