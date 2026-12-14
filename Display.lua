@@ -1,0 +1,685 @@
+local _,A=...
+local U=A.UI
+local bar,menu,bagButton,bagTip,collapsed,adButton
+local rows,adItems={},{}
+local offset=0
+local toast,generation,preview
+function U.panel(name,w,h,strata)
+    local f=CreateFrame("Frame",name,UIParent,"BackdropTemplate")
+    f:SetSize(w,h)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata(strata or "MEDIUM")
+    f:EnableMouse(true)
+    U.Skin(f,U.COLOR.bg)
+    local edge=f:CreateTexture(nil,"ARTWORK")
+    edge:SetPoint("TOPLEFT",0,0) edge:SetPoint("TOPRIGHT",0,0) edge:SetHeight(1)
+    edge:SetColorTexture(unpack(U.COLOR.accent))
+    return f
+end
+function U.line(parent,x,y,w,font)
+    local label=U.Label(parent,font or "GameFontHighlightSmall")
+    label:SetPoint("TOPLEFT",x,y)
+    label:SetWidth(w)
+    return label
+end
+function U.button(parent,title,x,y,w,fn,primary)
+    local b=U.CustomerButton(parent,title,primary)
+    b:SetPoint("TOPLEFT",x,y) b:SetSize(w,24)
+    b:SetScript("OnClick",fn)
+    return b
+end
+function U.secure(parent,name,title,x,y,w)
+    local b=CreateFrame("Button",name,parent,"SecureActionButtonTemplate,BackdropTemplate")
+    U.Skin(b,U.COLOR.panel)
+    b:SetPoint("TOPLEFT",x,y) b:SetSize(w,24)
+    b:RegisterForClicks("AnyUp","AnyDown")
+    b.caption=U.Label(b,"GameFontHighlightSmall","CENTER")
+    b.caption:SetAllPoints() b.caption:SetText(title)
+    b:HookScript("OnDisable",function() b.caption:SetTextColor(.45,.45,.45) end)
+    b:HookScript("OnEnable",function() b.caption:SetTextColor(1,1,1) end)
+    return b
+end
+function U.drag(f,key)
+    f:SetMovable(true) f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart",function()
+        if InCombatLockdown() or (key=="pos" and A.db.lockBar) then return end
+        f.moving=true
+        f:StartMoving()
+    end)
+    local function stop()
+        if not f.moving then return end
+        f.moving=nil
+        f:StopMovingOrSizing()
+        if key then
+            local p,_,rel,x,y=f:GetPoint(1)
+            A.db[key]={p,rel,x,y}
+        end
+    end
+    f:SetScript("OnDragStop",stop)
+    f:HookScript("OnHide",stop)
+end
+-- Joined-channel numbers can change whenever a player changes zones.
+-- A stable label prevents accidental resends when the same channel moves.
+local posted={}
+local function destinationKey(kind,label)
+    if kind~="CHANNEL" then return kind end
+    local channel=label:gsub("^%d+%.%s*",""):lower()
+    if channel:match("^trade%s*%-") or channel=="trade" then channel="trade" end
+    return "CHANNEL:"..channel
+end
+local function remaining(kind,label)
+    local at=posted[destinationKey(kind,label)]
+    return at and math.max(0,30-(time()-at)) or 0
+end
+local function post(kind,id,label)
+    if remaining(kind,label)>0 then return end
+    if kind=="CHANNEL" and GetChannelList then
+        local list={GetChannelList()}
+        local current=false
+        for i=1,#list,3 do
+            if list[i]==id and A.text(list[i+1]) and id..". "..list[i+1]==label and list[i+2]~=true then current=true break end
+        end
+        if not current then A.print("Channels changed. Open AD again.") return end
+    end
+    local template=(kind=="SAY" or kind=="YELL") and "yell" or "ad"
+    if A.demo then return end
+    if A.away() then A.print("Leave AFK before posting your advert.") return end
+    if not A.db.enabled[template] then A.print("This advert is switched off in Messages.") return end
+    local line=A.expand(template,nil,kind)
+    if A.send(line,kind,id) then
+        posted[destinationKey(kind,label)]=time()
+        if not A.open then A.setOpen(true) end
+        A.revealShop(false)
+        local channel=kind=="CHANNEL" and (label or tostring(id)):gsub("^%d+%.%s*","") or kind
+        A.history.ad(channel,template,line)
+    end
+end
+local function destinations()
+    local items={{"Say","SAY"},{"Yell","YELL"}}
+    if IsInGroup() then items[#items+1]=IsInRaid() and {"Raid","RAID"} or {"Party","PARTY"} end
+    if IsInGuild and IsInGuild() then items[#items+1]={"Guild","GUILD"} end
+    if GetChannelList then
+        local channels={GetChannelList()}
+        for i=1,#channels,3 do
+            local id,name=channels[i],A.text(channels[i+1])
+            if type(id)=="number" and id>0 and name and channels[i+2]~=true
+                and name:lower()~="wootylockpicking" and name:lower()~="wootyportals" then
+                items[#items+1]={id..". "..name,"CHANNEL",id}
+            end
+        end
+    end
+    return items
+end
+-- The menu may stay open while a destination cools down. Refresh only
+-- the tooltip still owned by its hovered row, using the bar's existing tick.
+local hovered
+local function channelTip(tip,kind,label)
+    local left=remaining(kind,label)
+    hovered={tip=tip,owner=tip:GetOwner(),kind=kind,label=label}
+    tip:SetText(label)
+    local at=posted[destinationKey(kind,label)]
+    tip:AddLine(at and ("Last sent "..math.max(0,time()-at).."s ago") or "No post this session.")
+    tip:AddLine(left>0 and ("Ready in "..left.."s") or "Ready to send")
+end
+local function updateChannelTip()
+    local h=hovered
+    if not h then return end
+    if not h.owner or h.tip:GetOwner()~=h.owner or not h.tip:IsShown() then hovered=nil return end
+    h.tip:ClearLines()
+    channelTip(h.tip,h.kind,h.label)
+    h.tip:Show()
+end
+local function refreshAdItems()
+    for _,b in ipairs(adItems) do
+        if b:IsShown() then
+            local label,kind=unpack(b.item)
+            local left=remaining(kind,label)
+            b:SetEnabled(left==0)
+            b:SetText(label)
+        end
+    end
+end
+function A.adMenu()
+    if not bar or A.demo then return end
+    local items=destinations()
+    if MenuUtil and MenuUtil.CreateContextMenu then
+        MenuUtil.CreateContextMenu(adButton,function(_,root)
+            root:CreateTitle("Send advert to")
+            for _,item in ipairs(items) do
+                local label,kind,id=unpack(item)
+                local option=root:CreateButton(label,function() post(kind,id,label) end)
+                if option and option.SetEnabled then
+                    -- Blizzard_Menu polls a function predicate while open.
+                    option:SetEnabled(function() return remaining(kind,label)==0 end)
+                    if option.SetTooltip then option:SetTooltip(function(tip)
+                        channelTip(tip,kind,label)
+                    end) end
+                end
+            end
+        end)
+        return
+    end
+    if menu:IsShown() then menu:Hide() return end
+    for _,b in ipairs(adItems) do b:Hide() end
+    for i,item in ipairs(items) do
+        local b=adItems[i]
+        if not b then
+            b=U.button(menu,"",4,-4-(i-1)*25,186,function(self) post(self.item[2],self.item[3],self.item[1]) menu:Hide() end)
+            if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+            U.Tooltip(b,function(tip) channelTip(tip,b.item[2],b.item[1]) end,"ANCHOR_RIGHT")
+            adItems[i]=b
+        end
+        b.item=item b:SetText(item[1]) b:Show()
+    end
+    menu:SetHeight(8+#items*25) menu:Show()
+    refreshAdItems()
+end
+local function bagLock(bag,slot)
+    if C_TooltipInfo and C_TooltipInfo.GetBagItem then
+        local data=C_TooltipInfo.GetBagItem(bag,slot)
+        if not A.IsSecret(data) and data and not A.IsSecret(data.lines) and data.lines then
+            local read=false
+            for i=2,#data.lines do
+                local line=data.lines[i]
+                local text=line and not A.IsSecret(line) and A.text(line.leftText)
+                if text then
+                    read=true
+                    text=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+                    if text==(LOCKED or "Locked") or text:match("^Locked[%s%(]") then return true end
+                end
+            end
+            if read then return false end
+        end
+    end
+    bagTip:SetOwner(UIParent,"ANCHOR_NONE")
+    bagTip:ClearLines()
+    bagTip:SetBagItem(bag,slot)
+    local read,locked=false,false
+    for i=2,bagTip:NumLines() do
+        local font=_G["WootyLockpickingBagTipTextLeft"..i]
+        local text=font and A.text(font:GetText())
+        if text then
+            read=true
+            text=text:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+            if text==(LOCKED or "Locked") or text:match("^Locked[%s%(]") then locked=true break end
+        end
+    end
+    bagTip:Hide()
+    if locked or read then return locked end
+end
+function A.bags()
+    if not bagButton or InCombatLockdown() then return end
+    local slots=C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
+    if not slots then return end
+    local pick,open
+    local inventory={}
+    local rank=A.skill()
+    for bag=0,NUM_BAG_SLOTS or 4 do
+        for slot=1,slots(bag) do
+            local ref=A.bagContainer(bag,slot)
+            if ref then
+                ref.locked=bagLock(bag,slot)
+                inventory[#inventory+1]=ref
+
+            end
+        end
+    end
+    A.mail.inventory(inventory)
+    A.scanPersonalBags(inventory)
+    local mail=A.mail.hasWork()
+    local locked,opened=0,0
+    for _,ref in ipairs(inventory) do
+        local eligible=mail and A.mail.canPick(ref) or (not mail and not A.mail.protect(ref))
+        if eligible and ref.locked and (not ref.need or not rank or ref.need<=rank) then
+            locked=locked+1
+            pick=pick or ref
+        elseif not mail and eligible and ref.locked==false then
+            opened=opened+1
+            open=open or ref
+        end
+    end
+    local box=pick or open
+    if A.demo then box=nil end
+    bagButton.nextBox=box
+    bagButton.mailPick=mail and box~=nil
+    bagButton.reviewMail=not A.demo and mail and not box
+    bagButton:SetEnabled(box~=nil or bagButton.reviewMail)
+    local macro
+    if box then
+        local cast=(C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(1804)) or (GetSpellInfo and GetSpellInfo(1804)) or "Pick Lock"
+        macro=(pick and ("/cast "..cast.."\n") or "").."/use "..box.bag.." "..box.slot
+    end
+    bagButton:SetAttribute("type1",box and "macro" or nil)
+    bagButton:SetAttribute("macrotext1",macro)
+    local title=pick and ((mail and "Mail unlock" or "Unlock").." ("..locked..")")
+        or open and ("Open ("..opened..")") or mail and A.mail.actionText() or "My boxes"
+    bagButton.caption:SetText(title)
+    if mail then
+        bagButton.tip=pick and ("Unlock customer mail only. Next box is "..pick.name..".")
+            or "Review mail orders. Return all customer boxes before using your own."
+    else bagButton.tip=box and box.name or "No eligible box in your bags." end
+end
+
+local UNKNOWN_ICON="Interface\\Icons\\INV_Misc_QuestionMark"
+local function ageText(seconds)
+    seconds=math.max(0,seconds)
+    return seconds<60 and seconds.."s" or math.floor(seconds/60).."m"
+end
+local function isTarget(d)
+    if not d or d.demo or not d.key or not UnitIsPlayer("target") then return false end
+    return d.key==A.identity.Key(A.identity.UnitAddress("target"))
+end
+local function rowWidget()
+    local r=CreateFrame("Frame",nil,bar,"BackdropTemplate")
+    U.Skin(r,U.COLOR.panel)
+    r:SetWidth(468)
+    r.icon=r:CreateTexture(nil,"ARTWORK")
+    r.icon:SetPoint("TOPLEFT",8,-10) r.icon:SetSize(32,32) r.icon:SetTexCoord(.07,.93,.07,.93)
+    r.playerInfo=U.playerButton(r,46,-4,function() return r.data end)
+    r.who=U.line(r,70,-7,329,"GameFontHighlight")
+    r.age=U.line(r,404,-8,55)
+    r.age:SetJustifyH("RIGHT")
+    r.info=U.line(r,47,-25,411)
+    r.original=U.line(r,47,-44,410)
+    r.reply=U.line(r,47,-60,410)
+    for _,f in ipairs({r.original,r.reply}) do
+        f:SetWordWrap(true) f:SetNonSpaceWrap(true) f:SetJustifyV("TOP")
+    end
+    r.ask=U.button(r,"Ask boxes",0,0,85,function() if r.data and not r.data.demo then A.message("ask",r.data) end end)
+    r.offer=U.button(r,"Whisper",0,0,94,function()
+        local d=r.data
+        if not d or d.demo then return end
+        local high=d.box and d.box.need and A.skill() and d.box.need>A.skill()
+        if d.whispered then
+            local tell=(ChatFrameUtil and ChatFrameUtil.SendTell) or ChatFrame_SendTell
+            if tell then tell(d.name) else A.print("Whisper "..d.name.." using /w.") end
+        elseif A.message(high and "high" or "offer",d) then
+            d.whispered=true
+            r.offer:SetText("Whispered")
+        end
+    end)
+    r.inv=U.button(r,"Invite",0,0,75,function() if r.data and not r.data.demo then A.invite(r.data,true) end end)
+    r.target=U.secure(r,nil,"Target",0,0,99)
+    -- Do not start a trade on the target click itself. Recheck identity
+    -- on a separate release, even if the bar has not repainted yet.
+    r.target:SetScript("PreClick",function(self,_,down)
+        if down or InCombatLockdown() then return end
+        if r.trading and not isTarget(r.data) then self:SetAttribute("type1",nil) end
+    end)
+    -- A backdrop edge one UI unit wide can round to zero pixels when
+    -- the short button row lands on a fractional screen position.
+    local edge=r.target:CreateTexture(nil,"OVERLAY")
+    edge:SetColorTexture(unpack(U.COLOR.edge))
+    edge:SetPoint("TOPRIGHT",r.target,"TOPRIGHT",0,0)
+    edge:SetPoint("BOTTOMRIGHT",r.target,"BOTTOMRIGHT",0,0)
+    r.targetEdge=edge
+    r.remove=U.button(r,"×",0,0,25,function(_,which)
+        if not r.data then return end
+        if r.data.demo then A.toggleDemo() return end
+        if which=="RightButton" and IsShiftKeyDown() then A.markCompetition(r.data)
+        elseif which=="RightButton" then A.dismiss(r.data.key,false,"false_positive")
+        else A.dismiss(r.data.key,IsShiftKeyDown()) end
+    end)
+    r.remove:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    r.remove:ClearAllPoints()
+    r.remove:SetPoint("BOTTOMRIGHT",r,"BOTTOMRIGHT",-7,5)
+    U.Tooltip(r.remove,function(tip)
+        if r.data and r.data.demo then tip:AddLine("Clear all sample customers.") return end
+        tip:AddLine("Left-click to dismiss and keep the request.")
+        tip:AddLine("Right-click to remove this false positive from statistics.")
+        tip:AddLine("Shift-right-click to mute public ads in chat and alerts. Offers stay in Competition and whispers still work.")
+        tip:AddLine("Shift-left-click to block this customer.")
+    end)
+    return r
+end
+local function rowTime(r,now)
+    local d=r.data
+    if not d then return end
+    r.age:SetText(ageText(now-d.request.at))
+    local status=r.partyLabel or (d.demo and d.lastInvite and "Invited") or (d.waiting and "Waiting") or (A.invitePending(d,now) and "Invited")
+    r.inv:SetText(status or "Invite")
+    r.inv:SetEnabled(not d.demo and not status)
+    r:SetBackdropColor(unpack(d.replied and now-d.replied<30 and U.COLOR.replied or U.COLOR.panel))
+end
+local function paintRow(r,d,top)
+    r.data=d
+    r:ClearAllPoints() r:SetPoint("TOPLEFT",bar,"TOPLEFT",6,-top)
+    r.who:SetText(("%s    |cffeed49eLv %s|r    %s"):format(d.name,d.level or "?",d.zone or "Location unknown"))
+    local b=d.box
+    local iconFn=(C_Item and C_Item.GetItemIconByID) or GetItemIcon
+    local texture=b and b.id and iconFn and iconFn(b.id)
+    r.icon:SetTexture(texture or UNKNOWN_ICON)
+    local state=A.trade and d.key==A.trade.key and "In trade" or d.status or d.source
+    if d.adReply then state="Ad reply  ·  "..state end
+    local boxText=b and (A.colorNeed(b.need)..b.name.."  ·  "..(b.need or "?").." skill|r") or A.estimateLabel(d.quantity)
+    if d.listedBoxes and #d.listedBoxes>1 then boxText=boxText.."  +"..(#d.listedBoxes-1) end
+    r.info:SetText(boxText.."    |cffdcc69c"..state.."|r")
+    r.original:SetHeight(0)
+    r.original:SetText(d.original or "")
+    local h=math.max(14,r.original:GetStringHeight())
+    r.original:SetHeight(h)
+    r.reply:SetShown(d.reply~=nil)
+    if d.reply then
+        r.reply:ClearAllPoints() r.reply:SetPoint("TOPLEFT",47,-48-h)
+        r.reply:SetHeight(0)
+        r.reply:SetText("|cfff3d992Reply|r  "..d.reply)
+        local rh=math.max(14,r.reply:GetStringHeight())
+        r.reply:SetHeight(rh)
+        h=h+rh+4
+    end
+    r:SetHeight(80+h)
+    r.ask:SetShown(b==nil)
+    r.ask:SetEnabled(not d.demo and A.db.enabled.ask)
+    r.offer:SetText(d.whispered and "Whispered" or "Whisper")
+    r.offer:SetEnabled(not d.demo)
+    r.target:SetEnabled(not d.demo)
+    local x=47
+    for _,button in ipairs({r.ask,r.offer,r.inv,r.target}) do
+        if button~=r.ask or not b then
+            button:ClearAllPoints()
+            button:SetPoint("BOTTOMLEFT",r,"BOTTOMLEFT",x,5)
+            x=x+button:GetWidth()+4
+        end
+    end
+    local scale=r.target.GetEffectiveScale and r.target:GetEffectiveScale() or A.db.scale
+    r.targetEdge:SetWidth(math.max(1,1/math.max(0.1,scale)))
+    local unit=not d.demo and A.inGroup(d.key)
+    r.partyLabel=unit and (IsInRaid() and "In Raid" or "In Party")
+    r.target:SetAttribute("useOnKeyDown",false)
+    r.trading=isTarget(d)
+    r.target.caption:SetText(r.trading and "Open trade" or "Target")
+    local macro
+    if r.trading then macro="/stopmacro [combat][noexists][harm][dead]\n/trade"
+    elseif not unit and not d.demo then macro="/targetexact [nocombat] "..d.name end
+    r.target:SetAttribute("unit",not r.trading and unit or nil)
+    r.target:SetAttribute("type1",not d.demo and (macro and "macro" or "target") or nil)
+    r.target:SetAttribute("macrotext1",macro)
+    rowTime(r,time())
+    r:Show()
+    return r:GetHeight()
+end
+function A.showBar(on)
+    if InCombatLockdown() then A.print("The bar can be moved or hidden after combat.") return end
+    A.db.barHidden=not on
+    bar:SetShown(on)
+    if A.Options.RefreshBarButton then A.Options.RefreshBarButton() end
+    if not on and menu then menu:Hide() end
+end
+local pendingReveal,expandOnReveal
+function A.revealShop(expand)
+    if InCombatLockdown() then
+        pendingReveal=true
+        expandOnReveal=expandOnReveal or expand
+        return
+    end
+    if expand then collapsed=false offset=0 end
+    if not bar:IsShown() then A.showBar(true) end
+    A.refresh()
+end
+local function visibleRows()
+    local result={}
+    for _,key in ipairs(A.order) do
+        local row=A.rows[key]
+        if not row.filtered then result[#result+1]=row end
+    end
+    return result
+end
+-- Samples never enter the live queue, request records or invite list.
+local restoreHidden
+function A.toggleDemo()
+    if InCombatLockdown() then A.print("Try the demo after combat.") return end
+    if A.demo then
+        A.demo=nil
+        if restoreHidden and not A.open then bar:Hide() end
+        restoreHidden=nil
+    else
+        if A.open or A.trade or next(A.rows) then
+            A.print("Close the shop and finish any real requests first.") return
+        end
+        local now=time()
+        local zone=A.zone()
+        local function sample(n,name,level,source,age,line,box)
+            return {demo=true,name=name,level=level,source=source,sequence=n,zone=zone,
+                original=line,box=box,request={at=now-age},at=now-age}
+        end
+        A.demo={
+            sample(3,"Mira Sample",42,"TRADE",8,"Can you open my Steel Lockbox?",A.box("Steel Lockbox")),
+            sample(2,"Bram Example",36,"WHISPER",41,"I got 5, where are you?"),
+            sample(1,"Cora Demo",39,"GENERAL",83,"Looking for a rogue to open an Iron Lockbox.",A.box("Iron Lockbox")),
+        }
+        A.demo[2].adReply=true A.demo[2].quantity=5
+        A.demo[3].lastInvite=now
+        restoreHidden=not bar:IsShown()
+        bar:Show() menu:Hide()
+        offset=0
+    end
+    A.bags()
+    A.refresh()
+    if A.Options.RefreshDemo then A.Options.RefreshDemo() end
+    if A.Options.RefreshBarButton then A.Options.RefreshBarButton() end
+end
+local function paintToast()
+    local row=toast.row
+    toast.title:SetText(row.name.."   ·   Lv "..(row.level or "?"))
+    toast.detail:SetText((row.box and row.box.name or A.estimateLabel(row.quantity)).." · "..(row.zone or "Location unknown"))
+    toast.ask:SetShown(row.box==nil)
+    toast.ask:SetEnabled(A.db.enabled.ask)
+    toast.queue:ClearAllPoints()
+    toast.queue:SetPoint("TOPLEFT",row.box and 8 or 99,-57)
+end
+function A.refresh()
+    A.updateFilters()
+    if toast and toast:IsShown() then
+        if A.open and A.rows[toast.row.key]==toast.row and not toast.row.filtered then paintToast() else toast:Hide() end
+    end
+    if not bar or InCombatLockdown() then return end
+    local now=time()
+    local day=date("%Y-%m-%d",now)
+    if not A.dayGold or A.dayKey~=day then A.dayGold=A.totals("today",now) A.dayKey=day end
+    bar.switch.caption:SetText(A.open and "Close shop" or "Open shop")
+    bar.ad:SetEnabled(not A.demo)
+    bar.switch:SetEnabled(not A.demo)
+    bar.switch:SetBackdropColor(unpack(A.open and U.COLOR.open or U.COLOR.panel))
+    bar.gold:SetText("Tips Today: |cfff1d58b"..A.money(A.dayGold).."|r")
+    local rank,cap=A.skill()
+    bar.skill:SetText("Lockpicking  |cfff1d58b"..(rank or "?")..(cap and ("/"..cap) or "").."|r")
+    local display=A.demo or visibleRows()
+    bar.queue:SetText(((collapsed or not A.open) and "Show Jobs (" or "Hide Jobs (")..#display..")")
+    if A.demo then bar.queue:SetText("Clear demo") end
+    bar.queue:SetEnabled(A.open==true or A.demo~=nil)
+    table.sort(display,function(a,b) return a.sequence>b.sequence end)
+    local total=#display
+    offset=math.min(offset,math.floor(math.max(0,total-1)/#rows)*#rows)
+    local count=(A.demo or (A.open and not collapsed)) and math.min(#rows,total-offset) or 0
+    local top=65
+    for i,r in ipairs(rows) do
+        local data=i<=count and display[offset+i]
+        if data then top=top+paintRow(r,data,top)+3 else r.data=nil r:Hide() end
+    end
+    local pages=count>0 and total>#rows
+    bar.prev:SetShown(pages) bar.next:SetShown(pages)
+    bar.prev:SetEnabled(offset>0) bar.next:SetEnabled(offset+count<total)
+    bar:SetHeight(top+(pages and 27 or 0))
+end
+function A.resetBar()
+    if InCombatLockdown() or not bar then return end
+    A.db.pos=nil
+    bar:ClearAllPoints() bar:SetPoint("TOPLEFT",UIParent,"TOPLEFT",42,-140)
+end
+function A.buildUI()
+    bar=U.panel("WootyLockpickingBar",480,65)
+    U.drag(bar,"pos")
+    local pos=A.db.pos
+    if pos then bar:SetPoint(pos[1],UIParent,pos[2],pos[3],pos[4]) else A.resetBar() end
+    bar:SetScale(A.db.scale)
+    local title=U.line(bar,93,-11,121,"GameFontNormal")
+    title:SetText("|cfff3d992Wooty|r Lockpicking")
+    A.buildMarkerControls(bar,title)
+    bar.gold=U.button(bar,"",218,-4,166,function() A.Options.Toggle("stats") end)
+    U.Tooltip(bar.gold,function(t) t:AddLine("Tips earned today. Click for Stats.") end)
+    adButton=U.button(bar,"AD",391,-4,54,A.adMenu)
+    bar.ad=adButton
+    -- Draw a small menu arrow instead of relying on a missing font glyph.
+    for i=0,2 do
+        local strip=adButton:CreateTexture(nil,"ARTWORK")
+        strip:SetColorTexture(unpack(U.COLOR.accent))
+        strip:SetPoint("CENTER",adButton,"CENTER",18,1-i*1.5)
+        strip:SetSize(7-i*2,1.5)
+    end
+    A.bindAdTooltip(adButton)
+    local gear=CreateFrame("Button",nil,bar)
+    gear:SetPoint("TOPRIGHT",-8,-5) gear:SetSize(23,23)
+    gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
+    gear:SetHighlightTexture("Interface\\Buttons\\UI-OptionsButton","ADD")
+    gear:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    gear:SetScript("OnClick",function(_,which)
+        if which=="RightButton" then A.showBar(false) else A.Options.Toggle() end
+    end)
+    U.Tooltip(gear,function(t)
+        t:AddLine("Settings"); t:AddLine("Right-click to hide. Use /wlp bar to show it again.")
+    end)
+    bar.gear=gear
+    bagButton=U.secure(bar,"WootyLockpickingBags","My boxes",5,-33,101)
+    bagButton:SetAttribute("useOnKeyDown",false)
+    bagButton:HookScript("PreClick",function(self,_,down)
+        if self.nextBox and not down and not InCombatLockdown() then
+            local old=self.nextBox
+            local live=A.bagContainer(old.bag,old.slot)
+            if live then live.locked=bagLock(old.bag,old.slot) end
+            local safe=live and ((self.mailPick and A.mail.canPick(live)) or
+                (not self.mailPick and not A.mail.hasWork() and not A.mail.protect(live)))
+            if not safe or old.id~=live.id or old.guid~=live.guid or live.locked~=old.locked then
+                self:SetAttribute("type1",nil)
+                C_Timer.After(.1,A.bags)
+                return
+            end
+            A.expectBag(old,true)
+        end
+    end)
+    bagButton:HookScript("PostClick",function(self,mouse,down)
+        if not down and mouse=="LeftButton" and self.reviewMail and not InCombatLockdown() then
+            A.mail.show(true)
+        end
+    end)
+    U.Tooltip(bagButton,function(t) t:AddLine(bagButton.tip or "My boxes") end)
+    bagTip=CreateFrame("GameTooltip","WootyLockpickingBagTip",UIParent,"GameTooltipTemplate")
+    bar.skill=U.button(bar,"Lockpicking",112,-33,150,function() A.Options.Toggle("boxes") end)
+    U.Tooltip(bar.skill,function(t) t:AddLine("Open Lockboxes in settings.") end)
+    bar.queue=U.button(bar,"Show Jobs (0)",268,-33,121,function() if A.demo then A.toggleDemo() return end collapsed=not collapsed A.refresh() end)
+    U.Tooltip(bar.queue,function(t)
+        if A.demo then t:AddLine("Clear the three sample customers.") return end
+        t:AddLine(A.open and "Show or hide the request list." or "Open your shop to show the request list.")
+    end)
+    bar.last=U.button(bar,"Last Job",395,-33,79,A.showLastJob)
+    U.Tooltip(bar.last,function(tip)
+        local j=A.lastReceipt
+        tip:SetText("Last Job")
+        if j then tip:AddDoubleLine(j.name,"Tip   "..A.money(j.tip))
+        else tip:AddLine("No completed jobs yet.") end
+    end)
+    for i=1,3 do rows[i]=rowWidget() end
+    bar.prev=U.button(bar,"Previous",5,0,77,function() offset=math.max(0,offset-#rows) A.refresh() end)
+    bar.next=U.button(bar,"Next",87,0,70,function() offset=offset+#rows A.refresh() end)
+    for i,b in ipairs({bar.prev,bar.next}) do b:ClearAllPoints() b:SetPoint("BOTTOMLEFT",i==1 and 8 or 89,3) end
+    menu=U.panel(nil,194,110,"DIALOG")
+    menu:SetPoint("TOPLEFT",adButton,"BOTTOMLEFT",0,-1) menu:Hide()
+    A.bar=bar
+    bar:SetShown(not A.db.barHidden)
+    C_Timer.NewTicker(1,function()
+        if bar:IsShown() then for _,r in ipairs(rows) do rowTime(r,time()) end end
+        if menu:IsShown() then refreshAdItems() end
+        updateChannelTip()
+    end)
+    A.refresh() A.bags()
+end
+A.register("BAG_UPDATE_DELAYED",A.bags)
+A.register("UNIT_SPELLCAST_SUCCEEDED",function(unit,_,spell)
+    if unit=="player" and spell==1804 and not A.trade then C_Timer.After(.2,A.bags) end
+end)
+A.register("PLAYER_REGEN_ENABLED",function()
+    if pendingReveal and (A.open or A.inCapital()) then A.revealShop(expandOnReveal) end
+    pendingReveal,expandOnReveal=nil,nil
+    A.refresh() A.bags()
+end)
+
+local function positionPopup(frame)
+    local pos=A.db.popupPos or {"TOP","TOP",0,-92}
+    frame:ClearAllPoints()
+    frame:SetPoint(pos[1],UIParent,pos[2],pos[3],pos[4])
+end
+function A.resetPopup()
+    A.db.popupPos=nil
+    if toast then positionPopup(toast) end
+    if preview then positionPopup(preview) end
+end
+function A.hidePopupPreview()
+    if preview then preview:Hide() end
+end
+function A.movePopup()
+    if toast and toast:IsShown() then toast:Hide() end
+    if not preview then
+        preview=U.panel("WootyLockpickingRequestPreview",306,91,"DIALOG")
+        U.drag(preview,"popupPos")
+        U.line(preview,10,-10,280,"GameFontNormal"):SetText("New request preview")
+        U.line(preview,10,-32,280):SetText("Drag to move. Release to save the position.")
+        U.button(preview,"Done",210,-57,86,A.hidePopupPreview)
+    end
+    positionPopup(preview)
+    preview:Show()
+end
+
+function A.requestToast(row)
+    A.hidePopupPreview()
+    if not toast then
+        toast=U.panel("WootyLockpickingRequest",306,91,"HIGH")
+        U.drag(toast,"popupPos")
+        toast.playerInfo=U.playerButton(toast,8,-6,function() return toast.row end)
+        toast.title=U.line(toast,33,-10,252,"GameFontNormal")
+        toast.detail=U.line(toast,10,-32,280)
+        toast.ask=U.button(toast,"Ask boxes",8,-57,87,function() A.message("ask",toast.row) end)
+        toast.queue=U.button(toast,"Show queue",99,-57,107,function()
+            collapsed=false offset=0
+            if not InCombatLockdown() then A.showBar(true) end
+            A.refresh() toast:Hide()
+        end)
+        U.button(toast,"Dismiss",210,-57,86,function() toast:Hide() end)
+    end
+    positionPopup(toast)
+    toast.row=row
+    paintToast()
+    toast:Show()
+    generation=(generation or 0)+1
+    local shown=generation
+    local function dismiss()
+        if generation~=shown then return end
+        if toast.moving then C_Timer.After(1,dismiss) else toast:Hide() end
+    end
+    C_Timer.After(8,dismiss)
+end
+function A.buildMinimap()
+    if not Minimap then return end
+    local b=CreateFrame("Button","WootyLockpickingMinimap",Minimap)
+    b:SetSize(30,30) b:SetPoint("BOTTOMLEFT",Minimap,"BOTTOMLEFT",3,3)
+    b:SetFrameStrata("MEDIUM")
+    local icon=b:CreateTexture(nil,"ARTWORK")
+    icon:SetPoint("CENTER") icon:SetSize(20,20) icon:SetTexture("Interface\\Icons\\Spell_Nature_MoonKey")
+    local border=b:CreateTexture(nil,"OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(52,52) border:SetPoint("TOPLEFT")
+    b:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    b:SetScript("OnClick",function(_,which)
+        if which=="RightButton" then A.Options.Toggle() elseif not InCombatLockdown() then A.showBar(not A.bar:IsShown()) end
+    end)
+    U.Tooltip(b,function(t)
+        t:AddLine("Wooty Lockpicking")
+        t:AddLine(#visibleRows().." waiting   ·   "..(A.open and "Open" or "Closed"))
+        t:AddLine("Click for the bar. Right-click for settings.",.7,.8,.85)
+    end)
+    b:SetShown(A.db.minimap) A.mini=b
+    function A.updateMinimap()
+        local pickIcon=C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(1804)
+        icon:SetTexture(A.db.minimapIcon=="wooty" and "Interface\\AddOns\\WootyLockpicking\\Media\\wooty-lock.tga"
+            or pickIcon or "Interface\\Icons\\Spell_Nature_MoonKey")
+    end
+    A.updateMinimap()
+end

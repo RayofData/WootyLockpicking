@@ -1,0 +1,7 @@
+<Bindings>
+    <Binding name="CLICK WootyLockpickingPick:LeftButton" header="WOOTYLOCKPICKING" category="ADDONS"/>
+    <Binding name="CLICK WootyLockpickingBags:LeftButton" category="ADDONS"/>
+    <Binding name="WOOTYLOCKPICKING_AD" category="ADDONS" runOnUp="false">
+        WootyLockpicking_OpenAd()
+    </Binding>
+</Bindings>

@@ -1,0 +1,1184 @@
+local _,A=...
+local key=A.identity.Key
+local function words(s)
+    return " "..s:gsub("|H.-|h",""):gsub("|h",""):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):lower():gsub("[^%w\128-\255']+"," "):gsub("%s+"," ").." "
+end
+local function has(s,phrase) return s:find(" "..phrase.." ",1,true)~=nil end
+local function listed(s,list)
+    for p in (list or ""):gmatch("[^,]+") do
+        local clean=p:match("^%s*(.-)%s*$"):lower()
+        if clean~="" and has(s,clean) then return true end
+    end
+    return false
+end
+local function inviteKeyword(message,src,normal,reason)
+    if not A.open or src~="WHISPER" or A.db.inviteKeywords=="" then return end
+    -- Excluded messages cannot start an invite or provide its missing location.
+    if not normal and reason~="no lockpicking request" then return false,true end
+    local text=words(message)
+    if listed(text,A.db.adReplyIgnore) then return false,true end
+    return listed(text,A.db.inviteKeywords)
+end
+local sellers={"wts","lfw","selling","my services","opening lockboxes","opening boxes","free lockpicking","tips welcome","tips appreciated","can open your","can pick your","lockpicking service","lockpicking services","lockpicking available","open your boxes","your lockboxes","rogue for hire","i can open","i can pick","i can unlock","i open","i pick","bring me","opening your","picking your","picking lockboxes","open boxes for tips","free box opening"}
+local buyers={"lf","lf1","wtb","need","looking for","anyone","any rogue","any rogues","anybody","please","pls","plz","can you","could you","can someone","my box","my boxes","will tip","need someone","unlock my","open my","pick my"}
+local serviceRoots={"lockpick","lockbox","junkbox","lock pick","lock box"}
+local serviceWords={"unlock","unlocked"}
+local actions={"open","opening","pick"}
+local containers={"box","boxes","chest"}
+local function anyWord(s,list)
+    for _,phrase in ipairs(list) do if has(s,phrase) then return true end end
+    return false
+end
+local function serviceMatch(s)
+    for _,root in ipairs(serviceRoots) do if s:find(" "..root,1,true) then return true end end
+    return anyWord(s,serviceWords) or (anyWord(s,actions) and anyWord(s,containers))
+end
+A.serviceHelp="Already included: words starting with "..table.concat(serviceRoots,", ").."; "
+    ..table.concat(serviceWords,", ").."; "..table.concat(actions," / ").." with "..table.concat(containers," / ")
+    .."; named lockboxes, junkboxes and locked chests. Short names like Iron Box also count."
+A.buyerHelp="Already included: "..table.concat(buyers,", ")
+    ..". A question mark or the entire phrase ‘open box’ or ‘open boxes’ also counts. Whispers can omit buyer wording."
+-- Only bind a number to an explicit skill phrase. In particular, "3 boxes"
+-- is a quantity and "level 55 lockbox" names a character level.
+local function numericNeed(message)
+    local s=" "..message:gsub("|H.-|h.-|h"," "):lower():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","").." "
+    local terms={"lockpicking","lockpick","lockbox","lp","skill"}
+    for start,digits,stop in s:gmatch("()(%d+)()") do
+        local value=tonumber(digits)
+        local before=s:sub(1,start-1)
+        local after=s:sub(stop)
+        local excluded=before:match("level%s*$") or before:match("lvl%s*$") or before:match("tip%s*$")
+            or before:match("pay%s*$") or after:match("^%s*[gsc]%f[%A]") or after:match("^%s*boxes%f[%A]")
+            or after:match("^%s*gold%f[%A]") or after:match("^%s*silver%f[%A]") or after:match("^%s*copper%f[%A]")
+            or after:match("^%s*lockboxes%f[%A]") or after:match("^%s*tip%f[%A]")
+        if not excluded and value>=1 and value<=300 and not before:match("%w$") then
+            for _,term in ipairs(terms) do
+                if after:match("^%+?%s*"..term.."%f[%A]") or
+                   (term~="lockbox" and before:match("%f[%a]"..term.."%s*$") and after:match("^%+?[%s%p]")) then return value end
+            end
+            if after:match("^%+%s") and (s:find("lockpick",1,true) or s:find("lockbox",1,true)) then return value end
+        end
+    end
+end
+function A.match(message,source)
+    local s=words(message)
+    if listed(s,A.db.ban) then return false,"blocked word" end
+    for _,p in ipairs(sellers) do if has(s,p) then return false,"advert or sale" end end
+    if has(s,"recruiting") or has(s,"lfm") or has(s,"lf1m") then return false,"group recruitment" end
+    local boxes=A.chatBoxes(message)
+    local b=boxes[1]
+    local need=numericNeed(message)
+    local lpContext=has(s,"lp") or message:lower():match("%d%s*lp%f[%A]")
+    local direct=source=="WHISPER" or source=="BN"
+    local lpAsk=direct and has(s,"lp") and (s==" lp " or message:find("?",1,true)
+        or anyWord(s,buyers) or anyWord(s,{"doing lp","lp available","still lp"}))
+    local service=b or lpAsk or serviceMatch(s) or listed(s,A.db.extra) or (need and (lpContext or has(s,"boxes") or has(s,"box")))
+    if not service then return false,"no lockpicking request" end
+    if b and has(s,"wtb") and not (has(s,"open") or has(s,"opened") or has(s,"pick") or has(s,"picked") or s:find(" lockpick",1,true) or s:find(" unlock",1,true)) then
+        return false,"buying an item"
+    end
+    local intent=direct or (need and (s:match("^ %d+lp $") or s:match("^ %d+ lp $"))) or listed(s,A.db.buy) or message:find("?",1,true) or s==" open box " or s==" open boxes "
+    intent=intent or anyWord(s,buyers)
+    if not intent then return false,"no buyer wording" end
+    local linked={}
+    for id in message:gmatch("|Hitem:(%d+)") do linked[tonumber(id)]=true end
+    for _,box in ipairs(boxes) do if box.need and linked[box.id] then b=box break end end
+    if not (b and b.need) then
+        for _,box in ipairs(boxes) do if box.need then b=box break end end
+    end
+    if b and b.need then return true,"customer request",b,boxes,linked[b.id] and "linked_item" or "name" end
+    if need then return true,"customer request",{name="Lockbox",need=need,numeric=true},boxes,"numeric" end
+    return true,"customer request",b,boxes,"unknown"
+end
+local aliases={
+    stormwind={"stormwind city","stormwind","sw"},ironforge={"ironforge","if"},darnassus={"darnassus","darn"},
+    orgrimmar={"orgrimmar","org","ogr"},undercity={"undercity","uc"},["thunder bluff"]={"thunder bluff","tb"},
+    shattrath={"shattrath","shatt"},dalaran={"dalaran"},["booty bay"]={"booty bay","bb"},gadgetzan={"gadgetzan"}
+}
+local labels={stormwind="Stormwind City",ironforge="Ironforge",darnassus="Darnassus",orgrimmar="Orgrimmar",undercity="Undercity",
+    ["thunder bluff"]="Thunder Bluff",shattrath="Shattrath",dalaran="Dalaran",["booty bay"]="Booty Bay",gadgetzan="Gadgetzan"}
+local function cityID(z)
+    if not z then return end
+    local s=z:lower()
+    for id,list in pairs(aliases) do for _,v in ipairs(list) do if v==s then return id end end end
+    return s
+end
+local function namedCity(message)
+    local s=words(message)
+    local found
+    local candidates={}
+    for id,list in pairs(aliases) do candidates[id]=list end
+    for definition in (A.db.cityAliases or ""):gmatch("[^,]+") do
+        local short,full=definition:match("^%s*(.-)%s*=%s*(.-)%s*$")
+        if short and short~="" and full~="" then
+            short=short:lower()
+            local canonical=cityID(full)
+            local list={}
+            for _,v in ipairs(candidates[canonical] or {}) do list[#list+1]=v end
+            list[#list+1]=short
+            list[#list+1]=full:lower()
+            candidates[canonical]=list
+        end
+    end
+    for id,list in pairs(candidates) do
+        for _,v in ipairs(list) do
+            -- "if" is also an English word. Only accept that alias in a location phrase or as a direct reply.
+            if has(s,v) and (v~="if" or has(s,"in if") or has(s,"at if") or has(s,"if bank") or has(s,"if ah") or s==" if ") then
+                if (found and found~=id) or has(s,"not in "..v) or has(s,"to "..v) then return nil,true end
+                found=id
+            end
+        end
+    end
+    return labels[found] or found
+end
+-- Store readable chat without control codes, metadata or clickable player links.
+local function plainChat(message,sender)
+    local text=message:gsub("|Hplayer:.-|h.-|h","[player]"):gsub("|HBNplayer:.-|h.-|h","[player]")
+        :gsub("|H.-|h(.-)|h","%1"):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
+        :gsub("|T.-|t",""):gsub("|A.-|a",""):gsub("|","")
+    if sender then
+        -- Redact a sender who includes their own name in a request.
+        for _,name in ipairs({sender,sender:match("^([^%-]+)%-")}) do
+            local pattern=name:gsub("(%W)","%%%1"):gsub("%a",function(v) return "["..v:lower()..v:upper().."]" end)
+            text=text:gsub("%f[%w\128-\255]"..pattern.."%f[^%w\128-\255]","[player]")
+        end
+    end
+    return text
+end
+
+local function advertisedPrice(text)
+    local s=text:lower()
+    if s:match("%f[%a]free%f[%A]") then return "free" end
+    local amounts={}
+    for number,unit in s:gmatch("(%d+%.?%d*)%s*(%a+)") do
+        if unit=="gold" or unit=="silver" or unit=="copper" or unit=="g" or unit=="s" or unit=="c" then
+            amounts[#amounts+1]=number..unit:sub(1,1)
+        end
+    end
+    if #amounts>0 then return table.concat(amounts," ") end
+    if s:find("tip",1,true) then return "tips" end
+end
+
+-- Only explicit lockpicking offers belong here. An item for sale, a buyer
+-- and a passing mention of a rogue must never become competition records.
+local sightings={}
+local function isOffer(message,name,muted)
+    if type(muted)=="table" and muted.message==plainChat(message,name) then return true end
+    local s=words(message)
+    local context=serviceMatch(s) or has(s,"pick lock") or has(s,"lp") or s:match(" %d+lp ")
+        or ((has(s,"picking") or has(s,"unlocking") or has(s,"bring me")) and anyWord(s,containers))
+    if not context or anyWord(s,{"wtb","recruiting","lfm","lf1m","will tip","looking for a rogue","need a rogue","lf rogue","lf lockpicking"}) then return end
+    local offer=anyWord(s,{"lockpicking","lockpicking services","lock picking","lockpicker","pick lock","lp","lockpicking service"})
+        or s:find(" lockpick",1,true) or s:find(" lock pick",1,true) or s:match(" %d+lp ")
+    local active=anyWord(s,{"opening","picking","unlocking","can open","can pick","open your","open boxes","can unlock","bring me","i open","i pick"})
+    if not (offer or active) then return end
+    if (has(s,"wts") or has(s,"selling")) and not offer and not anyWord(s,{"opening","unlocking","picking"}) then return end
+    local rank=numericNeed(message)
+    if not rank then
+        local value=message:lower():match("lock%s*pick%w*%s*[:%(%-]?%s*(%d+)%s*/%s*%d+")
+            or s:match(" pick lock (%d+) ") or s:match(" (%d+) pick lock ")
+            or message:lower():match("lock%s*pick%w*%s*[:%(%-]%s*(%d+)%f[%W]")
+        rank=tonumber(value)
+    end
+    if rank and (rank<1 or rank>300) then rank=nil end
+    local explicit=anyWord(s,sellers) or (offer and rank and advertisedPrice(message)~=nil) or anyWord(s,{"available","for tips","tips","tipping optional","for hire","pst","free","whisper me","tip welcome","at ah"})
+    if not explicit and not (active and (has(s,"rogue") or has(s,"unlocking") or has(s,"picking boxes")))
+        and not (offer and rank and has(s,"rogue")) then return end
+    if anyWord(s,{"need","lf","looking for","anyone","any rogue","can someone","my box","my boxes","could you","can you"})
+        and not anyWord(s,{"your boxes","your lockboxes","tips welcome","tips appreciated","lfw","i can open","i can pick","i can unlock","opening boxes","opening lockboxes"}) then return end
+    return true
+end
+-- Chat filters can run once per chat frame. Keep all accounting in A.hear.
+local function filterAdvert(_,event,message,name)
+    if not A.db or not A.text(message) or event=="CHAT_MSG_WHISPER" or event=="CHAT_MSG_BN_WHISPER" then return false end
+    local muted=A.db.advertisers[key(name)]
+    return muted and isOffer(message,name,muted) or false
+end
+function A.installAdvertFilters()
+    local add=(ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+    if not add then return end
+    for _,event in ipairs({"CHAT_MSG_CHANNEL","CHAT_MSG_SAY","CHAT_MSG_YELL","CHAT_MSG_GUILD"}) do
+        pcall(add,event,filterAdvert)
+    end
+end
+local function competition(message,name,src)
+    if src=="WHISPER" or src=="BN" then return end
+    local muted=A.db.advertisers[key(name)]
+    if not isOffer(message,name,muted) then return end
+    -- A public channel is not evidence of the advertiser's actual city.
+    local zone=namedCity(message)
+    local text=plainChat(message)
+    local rows=A.db.history.competition
+    rows[#rows+1]={at=time(),name=name,channel=src,message=text,zone=zone,price=advertisedPrice(text)}
+    local seen=sightings and sightings[key(name)]
+    local current=seen and time()-seen.at<=300 and seen.zone
+    if not muted then A.rogueAlert((current or zone) and cityID(current or zone)==cityID(A.zone())) end
+    if A.Options then A.Options.RefreshMarket() end
+    return true
+end
+local function knownCity(zone)
+    local id=cityID(zone)
+    if labels[id] then return true end
+    for full in (A.db.cityAliases or ""):gmatch("=([^,]+)") do
+        if cityID(full:match("^%s*(.-)%s*$"))==id then return true end
+    end
+    return false
+end
+local function location(row,zone)
+    if A.text(zone) then row.zone=zone row.locAt=time() end
+end
+local function same(row)
+    return row.zone and time()-(row.locAt or 0)<=300 and cityID(row.zone)==cityID(A.zone())
+end
+-- Pick a representative box the rogue can actually offer to open.
+local function selectBox(row,rank)
+    local unknown
+    for _,box in ipairs(row.listedBoxes) do
+        if box.need and rank and box.need<=rank then return box end
+        if not box.need then unknown=unknown or box end
+    end
+    return (rank and unknown) or row.listedBoxes[1]
+end
+function A.updateFilter(row,rank)
+    if row.listedBoxes and not row.boxNumericOnly then row.box=selectBox(row,rank) end
+    local high=A.db.hideHigh and rank and row.box and row.box.need and row.box.need>rank
+    local here=A.db.hideAway and A.zone()
+    local away=here and here~=UNKNOWN and here~=UNKNOWNOBJECT and row.zone and time()-(row.locAt or 0)<=300
+        and cityID(row.zone)~=cityID(here) and knownCity(row.zone)
+    local reason=high and (away and "Above skill and elsewhere" or "Above skill") or (away and "Elsewhere" or nil)
+    if reason then
+        if row.waiting then row.status=nil end
+        row.waiting=nil
+        row.request.lastFilter=reason
+    end
+    local changed=row.filtered~=reason
+    row.filtered=reason
+    return changed
+end
+function A.updateFilters()
+    local changed=false
+    local rank=A.skill()
+    for _,row in pairs(A.rows) do
+        if A.updateFilter(row,rank) then changed=true end
+    end
+    return changed
+end
+function A.inGroup(k)
+    if not k then return end
+    local raid=IsInRaid and IsInRaid()
+    local count=raid and (GetNumGroupMembers() or 0) or (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0)
+    for i=1,count do
+        local u=(raid and "raid" or "party")..i
+        if key(A.identity.UnitAddress(u))==k then return u end
+    end
+end
+local function knownText(value)
+    local text=A.text(value)
+    if text and text~=UNKNOWN and text~=UNKNOWNOBJECT then return text end
+end
+local function classToken(value)
+    local text=knownText(value)
+    if text then return (text:upper():gsub("%s+","")) end
+end
+local function readGuild(row,value,whoResult)
+    if A.IsSecret(value) then return end
+    if whoResult==true and value=="" then
+        row.guild=false
+    else
+        local name=knownText(value)
+        if name then row.guild=name end
+    end
+end
+local function readGUID(row,guid)
+    if not (A.text(guid) and GetPlayerInfoByGUID) then return end
+    local ok,label,class,race=pcall(GetPlayerInfoByGUID,guid)
+    if ok then
+        row.class=classToken(class) or classToken(label) or row.class
+        row.race=knownText(race) or row.race
+    end
+end
+function A.observe(row,unit)
+    if not unit or not UnitExists(unit) or not UnitIsPlayer(unit) or key(A.identity.UnitAddress(unit))~=row.key then return end
+    if UnitGUID then row.guid=A.text(UnitGUID(unit)) or row.guid end
+    local lv=UnitLevel(unit)
+    if not A.IsSecret(lv) and type(lv)=="number" and lv>0 then row.level=lv end
+    local label,class=UnitClass(unit)
+    row.class=classToken(class) or classToken(label) or row.class
+    if UnitRace then row.race=knownText(UnitRace(unit)) or row.race end
+    if GetGuildInfo then readGuild(row,(GetGuildInfo(unit))) end
+    if (not row.class or not row.race) and UnitGUID then readGUID(row,UnitGUID(unit)) end
+    if unit=="NPC" or (CheckInteractDistance and CheckInteractDistance(unit,2)) then location(row,A.zone())
+    elseif C_Map and C_Map.GetBestMapForUnit and C_Map.GetMapInfo then
+        local m=C_Map.GetBestMapForUnit(unit)
+        local info=m and C_Map.GetMapInfo(m)
+        if info then location(row,info.name) end
+    end
+end
+-- Use only information the client already has. A trade's location comes from the
+-- trade itself; a queued request can also use a recent friend, guild or /who area.
+function A.primeCustomer(row,useLocation)
+    local seen=sightings[row.key]
+    if seen and time()-seen.at<=300 then
+        A.mergeCustomer(row,seen)
+        row.level=seen.level or row.level
+        if useLocation and seen.zone then row.zone=seen.zone row.locAt=seen.at end
+    end
+    if IsInGuild and IsInGuild() and GetGuildRosterInfo and GetNumGuildMembers then
+        for i=1,GetNumGuildMembers() do
+            local name,_,_,level,_,zone,_,_,online,_,class=GetGuildRosterInfo(i)
+            if not A.IsSecret(online) and online and key(name)==row.key then
+                if not A.IsSecret(level) and type(level)=="number" and level>0 then row.level=level end
+                row.class=A.text(class) or row.class
+                if GetGuildInfo then readGuild(row,(GetGuildInfo("player"))) end
+                if useLocation then location(row,zone) end
+                break
+            end
+        end
+    end
+    local friends=C_FriendList
+    if friends and friends.GetFriendInfoByIndex and friends.GetNumFriends then
+        for i=1,friends.GetNumFriends() do
+            local friend=friends.GetFriendInfoByIndex(i)
+            if friend and not A.IsSecret(friend.connected) and friend.connected and key(friend.name)==row.key then
+                if not A.IsSecret(friend.level) and type(friend.level)=="number" and friend.level>0 then row.level=friend.level end
+                row.class=row.class or classToken(friend.className)
+                if useLocation then location(row,friend.area) end
+                break
+            end
+        end
+    end
+end
+local function aboveSkill(boxes,need,rank)
+    if not rank then return end
+    if not boxes or #boxes==0 then
+        if need then return need>rank end
+        return
+    end
+    local unknown=false
+    for _,box in ipairs(boxes) do
+        if box.need and box.need<=rank then return false end
+        if not box.need then unknown=true end
+    end
+    if not unknown then return true end
+end
+local function sync(row)
+    if row.request then
+        local r=row.request
+        r.zone=row.zone or r.zone
+        if row.listedBoxes then
+            if row.savedTypes~=row.listedBoxes then
+                A.history.saveTypes(r,row.listedBoxes)
+                row.savedTypes=row.listedBoxes
+            end
+            if r.detection~="linked_item" and r.detection~="numeric" then r.need=row.listedBoxes[1].need end
+            r.above=aboveSkill(row.listedBoxes,r.need,r.rank)
+
+        end
+    end
+end
+local pendingWho, reversePending, lastLookup
+-- A dismissed customer or ignored whisper is not a new, direct ad contact.
+local reverseExcluded={}
+local lookupStates={}
+-- Reclassify the original public line, never the latest private reply.
+function A.markCompetition(row)
+    if not row or A.rows[row.key]~=row then return end
+    local r=row.request
+    if not r or r.detached or r.job or not r.message or r.source=="WHISPER" or r.source=="BN" then
+        A.print("Only an unserved public or guild request can become a competition advert.")
+        return
+    end
+    local ads=A.db.history.competition
+    ads[#ads+1]={at=r.at,name=row.name,channel=r.source,message=r.message,
+        zone=namedCity(r.message),price=advertisedPrice(r.message)}
+    A.db.advertisers[row.key]={name=row.name,message=r.message}
+    if A.Options.RefreshAdvertisers then A.Options.RefreshAdvertisers() end
+    if A.Options then A.Options.RefreshMarket() end
+    A.dismiss(row.key,false,"false_positive")
+    A.print("Muted ads in chat and alerts. Whispers still work. Click × in Targeting to unmute.")
+end
+function A.dismiss(k,block,outcome)
+    local row=A.rows[k]
+    if row then
+        reverseExcluded[k]=time()
+        if pendingWho and pendingWho.row==row then lookupStates[k]=nil pendingWho=nil reversePending=nil end
+        if outcome=="false_positive" then A.history.falsePositive(k,row.request)
+        else A.history.endRequest(row.request,block and "ignored" or outcome or "dismissed") end
+    end
+    if block then
+        A.db.blocked[k]={at=time(),reason="Job board",name=row and row.name or k}
+        if A.Options.RefreshBlocked then A.Options.RefreshBlocked() end
+    end
+    A.rows[k]=nil
+    for i=#A.order,1,-1 do if A.order[i]==k then table.remove(A.order,i) end end
+    A.refresh()
+end
+local function full()
+    return IsInRaid() and GetNumGroupMembers()>=40 or not IsInRaid() and IsInGroup() and GetNumGroupMembers()>=5
+end
+local function eligible(row)
+    A.updateFilter(row,A.skill())
+    if row.filtered or A.db.blocked[row.key] or (row.class and A.db.skipClasses[row.class]) then return false end
+    return same(row) and not (row.box and row.box.need and A.skill() and row.box.need>A.skill())
+end
+-- A single queue for the invite flow and every player info button. Do not
+-- change SetWhoToUi: the player's own Who window keeps its normal routing.
+function A.resetLookups()
+    sightings,lookupStates,reverseExcluded={},{},{}
+    pendingWho,reversePending,lastLookup=nil,nil,nil
+end
+local function endLookup(status)
+    if not pendingWho then return end
+    lookupStates[pendingWho.key]=status
+    if status and reversePending then
+        A.print("Cannot invite "..reversePending.name.." back. Location check failed. Use Invite to try manually.")
+        reversePending=nil
+    end
+    pendingWho=nil
+end
+local function lookupBusy()
+    if pendingWho and time()-pendingWho.at>=8 then endLookup("Timed out or offline") end
+    return pendingWho or (lastLookup and time()-lastLookup<6)
+end
+function A.playerInfo(name)
+    lookupBusy()
+    local k=key(name)
+    local data=sightings[k]
+    local status=lookupStates[k]
+    if not status then
+        status=data and (time()-data.at<=300 and "Recently updated" or "Last known") or "Unknown"
+    end
+    return data,status
+end
+function A.locate(row,thenInvite)
+    local k=key(row.name)
+    if not k or row.demo then return end
+    if lookupBusy() then A.print("Please wait before another location lookup.") return end
+    local fn=(C_FriendList and C_FriendList.SendWho) or SendWho
+    if not fn then
+        lookupStates[k]="Lookup unavailable"
+        A.print("Ask the customer for their city or target them nearby.")
+        return
+    end
+    local name=row.name:match("^[^-]+")
+    local query='n-"'..name..'"'
+    if WHO_TAG_EXACT and C_NameUtil and C_NameUtil.ReplaceSurnameSeparatorWithLinkSeparator then
+        local ok,formatted=pcall(C_NameUtil.ReplaceSurnameSeparatorWithLinkSeparator,name)
+        if ok and A.text(formatted) then query=WHO_TAG_EXACT..formatted end
+    end
+    lastLookup=time()
+    pendingWho={key=k,row=row,at=lastLookup,invite=thenInvite}
+    lookupStates[k]="Checking location"
+    local origin=Enum and Enum.SocialWhoOrigin and Enum.SocialWhoOrigin.Chat
+    local ok,result=pcall(fn,query,origin)
+    if not ok or result==false then
+        endLookup("Lookup unavailable")
+        A.print("Location lookup unavailable. Whisper the customer for their city.")
+        return
+    end
+    return true
+end
+function A.lookupPlayer(name)
+    local k=key(name)
+    if k then return A.locate(A.rows[k] or {key=k,name=name},false) end
+end
+-- The same cooldown drives the click guard and the text on the queue card.
+function A.invitePending(row,now)
+    return row.lastInvite and now-row.lastInvite<30
+end
+-- A pending lookup never grants permission to invite after settings change.
+local function activeKeyword(row)
+    local kw=row.keyword
+    if kw and A.open and A.db.channels.WHISPER and kw.list==A.db.inviteKeywords
+        and not row.request.detached and time()-kw.at<=300 then return kw end
+end
+-- An unknown type is expected on an ad or keyword reply. A known skill requirement
+-- still needs a measured rank, and A.invite always verifies the location.
+local function automatic(row)
+    if not A.open or row.attempts or row.triedInvite or row.filtered then return false end
+    if row.reversing or (row.reverseDone and not row.reverseReady) then return false end
+    if row.reverseReady then
+        if not (A.db.autoInvite and A.db.reverseInvite) then return false end
+        local need=row.box and row.box.need
+        return not need or (A.skill() or 0)>=need
+    end
+    if row.keyword and not A.db.channels.WHISPER then return false end
+    local keyword=activeKeyword(row)
+    if keyword or row.adReply then
+        if A.trade and A.trade.key==row.key then return false end
+        if not keyword then
+            if not A.db.adReplies or not A.db.adReplyInvite then return false end
+            if not A.recentAd() or time()-(row.request.firstWhisper or 0)>300 then return false end
+        end
+        if not row.box or not row.box.need then return true end
+    elseif not A.db.autoInvite or not row.box or not row.box.need then
+        return false
+    end
+    local rank=A.skill()
+    return rank and row.box.need<=rank
+end
+local function inviteLocalReply(row,heard)
+    local kw=activeKeyword(row)
+    if row.waiting or not (heard or row.adReply or kw) then return end
+    if kw and not row.triedInvite and not A.db.blocked[row.key] and not A.inGroup(row.key) then
+        if row.zone and time()-(row.locAt or 0)<=300 then
+            local here=A.zone()
+            if here and not same(row) and not kw.warned then
+                kw.warned=true
+                A.print("Cannot auto-invite "..row.name..". They are in "..row.zone.." and you are in "..here..".")
+            end
+        elseif not kw.checked and automatic(row) and not (row.class and A.db.skipClasses[row.class]) then
+            -- Serialize lookups with manual /who. The result must pass automatic checks again.
+            if lookupBusy() then kw.queued=true return end
+            kw.checked=true
+            A.locate(row,false)
+            return
+        end
+    end
+    if automatic(row) then A.invite(row,false) end
+end
+function A.invite(row,manual)
+    if A.rows[row.key]~=row or not A.open or A.inGroup(row.key) or A.db.blocked[row.key] then return end
+    if not same(row) then
+        if manual then
+            if row.zone and time()-(row.locAt or 0)<=300 then A.print(row.name.." is in "..row.zone..".")
+            else A.locate(row,true) end
+        end
+        return
+    end
+    if not eligible(row) then if manual then A.print("Customer excluded or box above your skill.") end return end
+    if not manual and not automatic(row) then return end
+    if A.invitePending(row,time()) then return end
+    if full() then
+        if A.db.useRaid and not IsInRaid() and UnitIsGroupLeader("player") then
+            local convert=(C_PartyInfo and C_PartyInfo.ConvertToRaid) or ConvertToRaid
+            if convert then pcall(convert) end
+        end
+        A.updateFilters()
+        local waiting=0
+        for _,r in pairs(A.rows) do if r.waiting then waiting=waiting+1 end end
+        if waiting<10 or row.waiting then row.waiting=true row.manualWait=manual row.status="Waiting for space" else row.status="Waiting list full" end
+        A.refresh()
+        return
+    end
+    local fn=(C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
+    if not fn then A.print("Invites are unavailable.") return end
+    row.triedInvite=true
+    reverseExcluded[row.key]=time()
+    local ok,result=pcall(fn,row.name)
+    if not ok or result==false then A.print("The client declined the invite.") return end
+    row.waiting=nil
+    row.attempts=(row.attempts or 0)+1
+    row.lastInvite=time()
+    row.status=nil
+    row.manualWait=nil
+    A.history.noteInvite(row.key,row.request,not manual and activeKeyword(row) and row)
+    if row.attempts==1 then A.message("invite",row) end
+    A.refresh()
+end
+local function applyWho(name,zone,lv,class,race,guild)
+    local k=key(name)
+    if not k then return end
+    lookupBusy()
+    if pendingWho and pendingWho.key~=k then return end
+    local seen={at=time(),zone=knownText(zone)}
+    local previous=sightings[k]
+    if previous and seen.at-previous.at<=300 then A.mergeCustomer(seen,previous) end
+    seen.class=classToken(class) or seen.class
+    seen.race=knownText(race) or seen.race
+    if not A.IsSecret(lv) and tonumber(lv) and tonumber(lv)>0 then seen.level=tonumber(lv) end
+    readGuild(seen,guild,true)
+    sightings[k]=seen
+    lookupStates[k]=nil
+    local pending=pendingWho
+    if pending then endLookup(nil) end
+    A.UI.refreshPlayerTooltip()
+    if A.Options and A.Options.RefreshMarket then A.Options.RefreshMarket() end
+    if A.trade and A.trade.key==k then A.mergeCustomer(A.trade,seen) end
+    local row=A.rows[k]
+    if not row then return end
+    location(row,seen.zone)
+    row.level=seen.level or row.level
+    A.mergeCustomer(row,seen)
+    sync(row)
+    A.updateFilter(row,A.skill())
+    if pending and reversePending==row then
+        reversePending=nil
+        A.finishReverse(row)
+    elseif pending and pending.row==row and pending.invite and seen.zone and not row.reversing then
+        A.invite(row,true)
+    end
+    inviteLocalReply(row)
+    A.refresh()
+end
+A.register("WHO_LIST_UPDATE",function()
+    lookupBusy()
+    local modern=C_FriendList and C_FriendList.GetWhoInfo
+    local count=(C_FriendList and C_FriendList.GetNumWhoResults) or GetNumWhoResults
+    local n=count and count()
+    if A.IsSecret(n) or type(n)~="number" then return end
+    local found={}
+    for i=1,n do
+        local name,guild,lv,race,label,zone,class
+        if modern then
+            local r=modern(i)
+            if r and not A.IsSecret(r) then
+                name,guild,lv,race,label,zone,class=r.fullName,r.fullGuildName,r.level,r.raceStr,r.classStr,r.area,r.filename
+            end
+        elseif GetWhoInfo then
+            name,guild,lv,race,label,zone,class=GetWhoInfo(i)
+        end
+        local k=key(name)
+        if k and (not pendingWho or pendingWho.key==k) then
+            if found[k]~=nil then found[k]=false
+            else found[k]={name,zone,lv,knownText(class) or label,race,guild} end
+        end
+    end
+    if pendingWho and not found[pendingWho.key] then
+        if found[pendingWho.key]==false then endLookup("Ambiguous result")
+        elseif n==0 then endLookup("No result or offline") end
+        return
+    end
+    for _,r in pairs(found) do if r then applyWho(unpack(r,1,6)) end end
+end)
+local function alreadyGrouped(row)
+    row.status="Already grouped"
+    row.waiting=nil
+    row.lastInvite=nil
+    if not row.groupWarned then
+        row.groupWarned=true
+        A.message("group",row)
+    end
+    A.refresh()
+end
+A.register("CHAT_MSG_SYSTEM",function(msg)
+    if not A.text(msg) then return end
+    local name,lv,zone=msg:match("%[([^%]]+)%].-[Ll]evel%s+(%d+).- %- (.+)$")
+    if not name then name,lv,zone=msg:match("^([^:]+):%s*[Ll]evel%s+(%d+).- %- (.+)$") end
+    if name then
+        zone=zone and zone:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("^%s*(.-)%s*$")
+        applyWho(name,zone,lv)
+    end
+    -- English client messages can include colored links and two-part names.
+    local clean=msg:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("|H.-|h",""):gsub("|h","")
+    local sent=clean:match("^You have invited (.-) to join your group")
+        or clean:match("^You have invited (.-) to join your party")
+        or clean:match("^You have invited (.-) to join your raid")
+    if sent then
+        local k=key((sent:gsub("^%[",""):gsub("%]$","")))
+        if k and not A.db.blocked[k] then
+            local r=A.rows[k]
+            local recorded=A.history.noteInvite(k,r and r.request)
+            if r and recorded and not r.triedInvite then
+                r.triedInvite=true r.attempts=1 r.lastInvite=recorded.invitedAt
+                r.waiting=nil r.manualWait=nil
+                A.refresh()
+            end
+        end
+    end
+    local grouped=clean:match("^%[?([^%]]-)%]? is already in a group") or clean:match("^%[?([^%]]-)%]? is already in a party")
+    local declined=clean:match("^%[?([^%]]-)%]? declines your group invitation")
+        or clean:match("^%[?([^%]]-)%]? has declined your group invitation")
+    if grouped or declined then
+        local k=key(grouped or declined)
+        A.history.noteInviteFailed(k)
+        local r=A.rows[k]
+        if grouped and r and r.lastInvite and not r.filtered then alreadyGrouped(r) end
+    end
+end)
+function A.tick()
+    A.closeIfAFK()
+    A.history.prune(time())
+    for k,at in pairs(reverseExcluded) do if time()-at>300 then reverseExcluded[k]=nil end end
+    A.Options.MarketTick()
+    A.UI.refreshPlayerTooltip()
+    lookupBusy()
+    for i=#A.order,1,-1 do
+        local r=A.rows[A.order[i]]
+        if time()-r.at>900 and not A.inGroup(r.key) and not (A.trade and r.key==A.trade.key) then A.dismiss(r.key,false,"expired") end
+    end
+    if not A.open then return end
+    A.clockShop()
+    A.history.interval(true)
+    if A.updateFilters() then A.refresh() end
+    if A.dayKey~=date("%Y-%m-%d",time()) then A.refresh() end
+    for _,k in ipairs(A.order) do
+        local r=A.rows[k]
+        if r.reverseQueued and not lookupBusy() then A.finishReverse(r) end
+        if r.keyword and r.keyword.queued and not lookupBusy() then
+            r.keyword.queued=nil
+            inviteLocalReply(r)
+        end
+        if r.waiting and not full() then
+            if (r.manualWait or automatic(r)) and eligible(r) then
+                A.invite(r,r.manualWait==true)
+                -- A rejected or expired wait must not become a repeating timer.
+                if r.waiting then r.waiting=nil r.status="Check invite" end
+                break
+            end
+            r.waiting=nil
+            r.status="Check location"
+        end
+    end
+end
+function A.source(event,channel,id)
+    if event~="CHAT_MSG_CHANNEL" then return event:gsub("^CHAT_MSG_","") end
+    local n=(channel or ""):lower():gsub("^%d+%.%s*",""):gsub("%s+%-.*$","")
+    if n=="wootylockpicking" or n=="wootyportals" then return end
+    if id==2 or id==42 or id==46 or n=="trade" then return "TRADE" end
+    if id==1 or n=="general" then return "GENERAL" end
+    if id==26 or n=="lookingforgroup" then return "LFG" end
+    if id==22 or n=="localdefense" then return "DEFENSE" end
+end
+function A.previewAdReply(message)
+    if not A.db.channels.WHISPER or not A.db.adReplies then
+        return "Enable Whispers and Advertisement Replies under Targeting."
+    end
+    local last=A.recentAd()
+    if not last then return "No ad posted in the last five minutes of this opening." end
+    local ok,reason,b=A.match(message,"WHISPER")
+    local match,q=A.matchAdReply(message,"WHISPER",ok,reason,namedCity(message))
+    if not match then return "No ad reply match." end
+    return "Ad reply   ·   "
+        ..(b and b.name or A.estimateLabel(q)).."   ·   "..A.history.adList(last.id)
+end
+local activitySequence=0
+function A.hear(message,name,src,channel,guid,lineID)
+    if not A.db.channels[src] or not A.text(message) then return end
+    local k=key(name)
+    if not k or A.db.blocked[k] or k==key(A.identity.UnitAddress("player")) then return end
+    if A.history.duplicate(lineID,time()) then return end
+    if competition(message,name,src) then return end
+    if A.db.advertisers[k] and src~="WHISPER" and src~="BN" then return end
+    local ok,reason,primary,boxes,detected=A.match(message,src)
+    local direct=src=="WHISPER" or src=="BN"
+    if not ok and not direct then return end
+    local row=A.rows[k]
+    local follow=A.open and row and direct
+    local city,ambiguous=namedCity(message)
+    local adMatch,quantity=A.matchAdReply(message,src,ok,reason,city)
+    local keyword,excluded=inviteKeyword(message,src,ok,reason)
+    if direct and A.open and not ok and not adMatch and not keyword and
+        (reason~="no lockpicking request" or listed(words(message),A.db.adReplyIgnore)) then
+        reverseExcluded[k]=time()
+    end
+    if excluded and follow and activeKeyword(row) then return end
+    if adMatch and not ok then ok=true detected="ad_reply" end
+    if keyword and not ok then ok=true detected="keyword" end
+    if quantity and primary and primary.numeric then
+        -- "I got 1 lockbox" supplies a count, not a skill requirement of 1.
+        primary=nil
+        detected="ad_reply"
+    end
+    if direct and city and (adMatch or keyword or (row and (row.adReply or activeKeyword(row)))) then
+        -- A question about the rogue's location is not the sender's location.
+        local phrase=words(message)
+        if anyWord(phrase,{"where","are you in","are u in","you in","u in","you at","u at","your location"})
+            or (message:find("?",1,true) and not anyWord(phrase,{"i am in","i'm in","im in","i am at","i'm at","im at"})) then
+            city=nil
+        end
+    end
+    local firstAdWhisper=follow and adMatch and not row.request.firstWhisper and row.source~="TRADE"
+    -- Keep one contact through repeated keywords, location replies and box details.
+    if follow and not row.request.detached and (activeKeyword(row) or row.request.keywordInvite
+        or (keyword and row.request.firstWhisper)) then ok=false end
+    if ok and follow and not firstAdWhisper and message~=row.original then
+        local wording=words(message)
+        if not anyWord(wording,buyers) and not listed(wording,A.db.buy) and not message:find("?",1,true) then
+            ok=false
+        end
+    end
+    if not ok and not follow then return end
+    local zone=city
+    if not ambiguous and not zone then
+        if src=="SAY" or src=="YELL" then zone=A.zone()
+        elseif src=="GENERAL" then zone=(channel or ""):match("%s%-%s(.+)$") end
+    end
+    local rec
+    if ok then
+        for _,box in ipairs(boxes or {}) do
+            local plain=message:lower():gsub("|hitem:.-|h",""):gsub("|h",""):gsub("[%[%]]","")
+            local term=box.name:lower():gsub("(%W)","%%%1")
+            local q=plain:match("(%d+)%s*[x×]%s*"..term) or plain:match("(%d+)%s+"..term)
+                or plain:match(term.."%s*[x×]%s*(%d+)")
+            box.quantity=tonumber(q)
+        end
+        local rank=A.skill()
+        local required=primary and primary.need
+        local above,away
+        above=aboveSkill(boxes,required,rank)
+        if zone and A.zone() and knownCity(zone) then away=cityID(zone)~=cityID(A.zone()) end
+        rec=A.history.newRequest(k,src,time(),required,detected,boxes,zone,above,away,adMatch,quantity)
+        rec.message=plainChat(message,name)
+
+    end
+    if not A.open then return end
+    local fresh=not row
+    if not row then
+        row={name=name,key=k,request=rec,source=src,at=time()}
+        A.rows[k]=row
+        A.order[#A.order+1]=k
+        A.primeCustomer(row,true)
+    end
+    if rec then
+        row.request=rec row.source=src row.savedTypes=boxes
+        row.adReply=rec.adReply
+        row.quantity=rec.quantity
+        if not fresh and (not follow or primary or (boxes and #boxes>0)) then
+            row.box=nil row.listedBoxes=nil row.boxNumericOnly=nil
+        end
+    elseif follow and quantity and row.adReply then
+        row.quantity=quantity
+        row.request.quantity=quantity
+    end
+    if not follow then row.keyword=nil end
+    if keyword and not row.triedInvite and not activeKeyword(row) then
+        row.keyword={at=time(),list=A.db.inviteKeywords}
+    end
+    if src=="GUILD" and GetGuildInfo then readGuild(row,(GetGuildInfo("player"))) end
+    row.at=time()
+    activitySequence=activitySequence+1
+    row.sequence=activitySequence
+    if fresh or (rec and not follow) then row.original=message row.reply=nil row.whispered=nil
+    elseif follow then row.reply=message end
+    row.line=message
+    if follow then row.status="Replied" row.replied=time() end
+    if not boxes and follow then boxes=A.chatBoxes(message) end
+    if primary and primary.numeric and follow and not row.listedBoxes then
+        row.request.need=primary.need row.request.detection="numeric"
+    end
+    if boxes and #boxes>0 then
+        row.listedBoxes=boxes
+        row.boxNumericOnly=nil
+        if not ok then row.request.detection=message:find("|Hitem:",1,true) and "linked_item" or "name" end
+    elseif primary and primary.numeric and not row.listedBoxes then
+        row.box=primary row.boxNumericOnly=true
+    end
+    if ambiguous then row.zone=nil row.locAt=nil
+    elseif city then location(row,city)
+    elseif src=="SAY" or src=="YELL" then location(row,A.zone())
+    elseif src=="GENERAL" then location(row,(channel or ""):match("%s%-%s(.+)$")) end
+    if A.text(guid) and UnitTokenFromGUID then
+        local unit=UnitTokenFromGUID(guid)
+        if A.text(unit) then A.observe(row,unit) end
+    end
+    if A.text(guid) and guid:match("^Player%-") then row.guid=guid end
+    readGUID(row,guid)
+    A.observe(row,"mouseover")
+    A.observe(row,"target")
+    A.observe(row,A.inGroup(k))
+    sync(row)
+    if row.zone and A.zone() and knownCity(row.zone) then row.request.away=cityID(row.zone)~=cityID(A.zone()) end
+    A.updateFilter(row,A.skill())
+    if (adMatch or keyword) and not row.filtered and not (IsInInstance and IsInInstance()) then
+        A.revealShop(true)
+    end
+    if not row.filtered and not row.announced then
+        row.announced=true
+        if not (IsInInstance and IsInInstance()) then
+            if A.db.sound then A.playAlert(A.db.soundID) end
+            if A.db.showPopup and A.requestToast then A.requestToast(row) end
+        end
+    end
+    inviteLocalReply(row,true)
+    A.refresh()
+end
+for _,event in ipairs({"CHAT_MSG_CHANNEL","CHAT_MSG_SAY","CHAT_MSG_YELL","CHAT_MSG_WHISPER","CHAT_MSG_GUILD"}) do
+    A.register(event,function(msg,name,_,channel,_,_,id,_,base,_,lineID,guid)
+        if not A.IsSecret(channel,id,base) then A.hear(msg,name,A.source(event,base or channel,id),channel,guid,lineID) end
+    end)
+end
+A.register("GROUP_ROSTER_UPDATE",function()
+    -- A card may no longer exist when the invite is accepted.
+    local raid=IsInRaid and IsInRaid()
+    local count=raid and (GetNumGroupMembers() or 0) or (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0)
+    local complete=true
+    for i=1,count do
+        local unit=(raid and "raid" or "party")..i
+        local k=key(A.identity.UnitAddress(unit))
+        if k then A.history.noteJoin(k) else complete=false end
+    end
+    for _,r in pairs(A.rows) do
+        local unit=A.inGroup(r.key)
+        if unit then
+            A.observe(r,unit)
+            sync(r)
+            r.waiting=nil
+            r.lastInvite=nil
+            r.status=nil
+        elseif complete and r.request and r.request.keywordInvite and r.request.acceptedAt then
+            A.history.endRequest(r.request,"missed")
+        end
+    end
+    A.applyMarker()
+    A.refresh()
+end)
+local function observeQueuedUnit(unit)
+    if not A.text(unit) then return end
+    local k=key(A.identity.UnitAddress(unit))
+    if not k then return end
+    -- Names may arrive after the initial roster event. A target or nameplate
+    -- alone is never evidence that the buyer joined the group.
+    if unit:match("^party%d+$") or unit:match("^raid%d+$") then A.history.noteJoin(k) end
+    local row=A.rows[k]
+    if row then A.observe(row,unit) sync(row) inviteLocalReply(row) A.refresh() end
+end
+A.register("NAME_PLATE_UNIT_ADDED",observeQueuedUnit)
+A.register("UNIT_NAME_UPDATE",observeQueuedUnit)
+A.register("UPDATE_MOUSEOVER_UNIT",function()
+    local r=A.rows[key(A.identity.UnitAddress("mouseover"))]
+    if r then A.observe(r,"mouseover") sync(r) inviteLocalReply(r) A.refresh() end
+end)
+A.register("PLAYER_TARGET_CHANGED",function()
+    local k=key(A.identity.UnitAddress("target"))
+    local r=k and A.rows[k]
+    if r then A.observe(r,"target") sync(r) inviteLocalReply(r) end
+    A.refresh()
+end)
+-- A normal party invite can be the first contact. Only the outgoing invite
+-- needs a verified location. CanInvite can be false while the prompt is open.
+local function canReverse(r)
+    if not (A.open and A.db.autoInvite and A.db.reverseInvite) or A.away() or InCombatLockdown()
+        or r.triedInvite or r.attempts or r.waiting or r.request.invited or r.request.job or r.request.detached
+        or A.db.blocked[r.key] or full() or A.inGroup(r.key) or (r.class and A.db.skipClasses[r.class])
+        or (A.trade and A.trade.key==r.key) or time()-r.at>300
+        or not ((C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit) then return false end
+    if r.source~="PARTY_INVITE" and not A.db.channels[r.source] then return false end
+    if IsInGroup() and C_PartyInfo and C_PartyInfo.CanInvite and not C_PartyInfo.CanInvite() then return false end
+    A.updateFilter(r,A.skill())
+    if r.filtered or (r.box and r.box.need and (A.skill() or 0)<r.box.need) then return false end
+    return r.source=="PARTY_INVITE" or r.source=="WHISPER" or r.source=="BN" or (r.box and r.box.need)
+end
+
+function A.finishReverse(r)
+    r.reverseQueued=nil
+    if A.rows[r.key]~=r or not r.reverseOpening or r.reverseOpening~=A.history.opening
+        or not canReverse(r) then
+        if A.open and r.filtered=="Elsewhere" then A.print("Cannot invite "..r.name.." back. They are in "..r.zone..".") end
+        r.reverseOpening=nil
+        return
+    end
+    if not r.zone or time()-(r.locAt or 0)>300 then
+        if not r.reverseChecked then
+            local busy=lookupBusy()
+            if busy and not (pendingWho and pendingWho.key==r.key) then
+                r.reverseQueued=true
+                return
+            end
+            r.reverseChecked=true
+            reversePending=r
+            if not busy and not A.locate(r,false) then reversePending=nil end
+            return
+        end
+        A.print("Cannot invite "..r.name.." back. Location unknown.")
+        r.reverseOpening=nil
+        return
+    end
+    r.reverseOpening=nil
+    if not same(r) then
+        A.print("Cannot invite "..r.name.." back. They are in "..r.zone..".")
+        return
+    end
+    if C_PartyInfo and C_PartyInfo.CanInvite and not C_PartyInfo.CanInvite() then
+        A.print("Cannot invite "..r.name.." back right now. Check your group and click Invite.")
+        return
+    end
+    r.reverseReady=true
+    A.invite(r,false)
+    r.reverseReady=nil
+end
+
+A.register("PARTY_INVITE_REQUEST",function(name,tank,healer,damage,_,_,_,guid,quest)
+    if not (A.open and A.db.autoInvite and A.db.reverseInvite) or A.IsSecret(name,tank,healer,damage,quest)
+        or tank or healer or damage or quest then return end
+    local k=key(name)
+    if not k or k==key(A.identity.UnitAddress("player")) or A.db.blocked[k] then return end
+    local r=A.rows[k]
+    local fresh=not r
+    if fresh then
+        if reverseExcluded[k] or A.db.advertisers[k] then return end
+        r={name=name,key=k,source="PARTY_INVITE",at=time(),request={}}
+        A.primeCustomer(r,true)
+    end
+    if r.reverseDone or r.reversing then return end
+    readGUID(r,guid)
+    A.observe(r,"target")
+    A.observe(r,"mouseover")
+    if not canReverse(r) or (r.zone and time()-(r.locAt or 0)<=300 and not same(r)) then return end
+    local decline=DeclineGroup or (C_PartyInfo and C_PartyInfo.DeclineInvite)
+    if not decline then A.print("Decline is unavailable on this client.") return end
+    local ok,result=pcall(decline)
+    if not ok or result==false then A.print("The client could not decline the invitation.") return end
+    if fresh then
+        local ad=A.db.adReplies and A.recentAd()
+        r.request=A.history.newRequest(k,"PARTY_INVITE",r.at,nil,ad and "ad_reply" or "party_invite",nil,r.zone,nil,false,not not ad)
+        r.adReply=r.request.adReply
+        A.rows[k]=r
+        A.order[#A.order+1]=k
+        activitySequence=activitySequence+1
+        r.sequence=activitySequence
+        r.original="Incoming party invitation"
+    end
+    r.reverseDone=true
+    r.reversing=true
+    r.reverseOpening=A.history.opening
+    if StaticPopup_Hide then pcall(StaticPopup_Hide,"PARTY_INVITE") end
+    C_Timer.After(.2,function()
+        r.reversing=nil
+        A.finishReverse(r)
+    end)
+    if fresh then A.revealShop(true) A.refresh() end
+end)
+
+-- Realm-aware Battle.net character selection adapted from Wooty Portals.
+local ns=A
+local function plain(value, kind)
+    if value == nil or ns.IsSecret(value) or type(value) ~= kind then
+        return nil
+    end
+    return value
+end
+
+local GAME_MODE_CLASS = { [14] = "Plunderstorm", [15] = "WoWHack" } -- as FriendsFrame's CanInviteByGameMode
+
+local function sameRealm(game)
+    if C_BattleNet.IsGameAccountOnSameRealm and plain(game.gameAccountID, "number") then
+        return C_BattleNet.IsGameAccountOnSameRealm(game.gameAccountID) == true
+    elseif GetRealmID and plain(game.realmID, "number") then
+        return game.realmID == GetRealmID()
+    end
+    local realm = plain(game.realmName, "string")
+    return realm ~= nil and GetRealmName and realm == GetRealmName()
+end
+
+-- Forever says hasRealmInfo; clients without that field give a realmID above 0
+local function hasRealm(game)
+    if game.hasRealmInfo ~= nil then
+        return plain(game.hasRealmInfo, "boolean") == true
+    end
+    return (plain(game.realmID, "number") or 0) > 0
+end
+
+local function invitable(game)
+    if type(game) ~= "table" or plain(game.clientProgram, "string") ~= (BNET_CLIENT_WOW or "WoW")
+        or plain(game.isOnline, "boolean") ~= true or not hasRealm(game)
+        or not plain(game.characterName, "string") or game.characterName == "" or not plain(game.playerGuid, "string")
+        or plain(game.isInCurrentRegion, "boolean") == false then
+        return false
+    end
+    if WOW_PROJECT_ID and plain(game.wowProjectID, "number") ~= WOW_PROJECT_ID then
+        return false
+    end
+    local mixed = C_PartyInfo and C_PartyInfo.CanFormCrossFactionParties and C_PartyInfo.CanFormCrossFactionParties()
+        and not (C_QuestSession and C_QuestSession.Exists and C_QuestSession.Exists())
+    if not mixed and plain(game.factionName, "string") ~= UnitFactionGroup("player") then
+        return false
+    end
+    if WOW_PROJECT_CLASSIC and WOW_PROJECT_ID == WOW_PROJECT_CLASSIC and not sameRealm(game) then
+        return false
+    end
+    local otherMode = GAME_MODE_CLASS[plain(game.classID, "number") or 0]
+    if C_GameRules and C_GameRules.GetActiveGameMode and Enum and Enum.GameMode then
+        local active = C_GameRules.GetActiveGameMode()
+        if active ~= (otherMode and Enum.GameMode[otherMode] or Enum.GameMode.Standard) then
+            return false
+        end
+    elseif otherMode then
+        return false
+    end
+    return true
+end
+
+-- The account's game accounts: from the friends list when it's there, which
+-- lists them all, otherwise the one the account reports.
+local function gameAccounts(accountID)
+    local list = {}
+    local count = BNGetNumFriends and plain(BNGetNumFriends(), "number")
+    if count and C_BattleNet.GetFriendAccountInfo and C_BattleNet.GetFriendNumGameAccounts
+        and C_BattleNet.GetFriendGameAccountInfo then
+        for i = 1, count do
+            local account = C_BattleNet.GetFriendAccountInfo(i)
+            if account and account.bnetAccountID == accountID then
+                for j = 1, plain(C_BattleNet.GetFriendNumGameAccounts(i), "number") or 0 do
+                    list[#list + 1] = C_BattleNet.GetFriendGameAccountInfo(i, j)
+                end
+                return list
+            end
+        end
+    end
+    local account = C_BattleNet.GetAccountInfoByID and C_BattleNet.GetAccountInfoByID(accountID)
+    list[1] = type(account) == "table" and account.gameAccountInfo or nil
+    return list
+end
+
+-- The character behind a Battle.net whisper: name, full name to invite, guid. nil if not exactly one.
+local function battleNetCharacter(accountID, guid)
+    local fits = {}
+    for _, game in ipairs(gameAccounts(accountID)) do
+        if invitable(game) then
+            fits[#fits + 1] = game
+        end
+    end
+    local chosen
+    guid = plain(guid, "string")
+    if guid and guid:find("^Player%-") then -- the whisper names the character: only that one
+        for _, game in ipairs(fits) do
+            if game.playerGuid == guid then
+                chosen = game
+            end
+        end
+    elseif #fits == 1 then
+        chosen = fits[1]
+    end
+    if not chosen then
+        return nil
+    end
+    local name = chosen.characterName
+    if sameRealm(chosen) then
+        return name, name, chosen.playerGuid
+    end
+    local realm = plain(chosen.realmName, "string")
+    if ns.db.stripRealm or not realm or realm == "" then
+        return nil -- without the realm the invite would go to someone else
+    end
+    return name, name .. "-" .. realm:gsub("%s", ""), chosen.playerGuid
+end
+
+A.register("CHAT_MSG_BN_WHISPER",function(msg,_,_,_,_,_,_,_,_,_,lineID,guid,id,mobile)
+    if not (A.db.channels.BN and C_BattleNet) or A.IsSecret(msg,guid,id,mobile) or mobile or not id then return end
+    local ok,_,address,playerGuid=pcall(battleNetCharacter,id,guid)
+    if ok and address then A.hear(msg,address,"BN",nil,playerGuid,lineID) end
+end)
+function A.away()
+    if not A.db.afkProtection or not UnitIsAFK then return false end
+    local afk=UnitIsAFK("player")
+    return not A.IsSecret(afk) and afk
+end
+function A.closeIfAFK(unit)
+    if unit and unit~="player" then return end
+    if A.open and A.away() then
+        A.setOpen(false)
+        A.print("Shop closed because you went AFK.")
+    end
+end
+A.register("PLAYER_FLAGS_CHANGED",A.closeIfAFK)
+function A.setOpen(on)
+    if on and A.away() then A.print("Leave AFK before opening your shop.") return end
+    if on and A.demo then
+        A.toggleDemo()
+        if A.demo then return end
+    end
+    if not on and A.closeShopPrompt then A.closeShopPrompt:Hide() end
+    if not on and A.open then A.clockShop() end
+    if on and not A.open then A.clockAt=time() end
+    if not on then A.clockAt=nil end
+    A.open=on
+    A.history.interval(on)
+    A.applyMarker()
+    if not on then
+        if pendingWho then endLookup("Cancelled") end
+        reversePending=nil
+        for _,row in pairs(A.rows) do row.waiting=nil row.manualWait=nil row.keyword=nil end
+    end
+    A.refresh()
+end

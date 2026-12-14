@@ -1,0 +1,154 @@
+WOOTY LOCKPICKING 0.8.5   |   WoW Forever beta
+
+Exit WoW. Back up WTF and the existing addon. Replace only the
+Interface/AddOns/WootyLockpicking folder. Keep SavedVariables.
+
+QUICK CHECK
+[ ] Type /wlp news on a rogue. Confirm v0.8.5. In /wlp targeting, review
+    both invite options before opening the shop. Try the direct party
+    invitation test in section 8 with a friend first.
+[ ] Check Business, Market, My Boxes, Pickpocketing and Activity. Player
+    names should have the same background as the page and keep their ?.
+    Check the trade unlock panel separately. It should have no ?.
+
+1. FIRST LOGIN AND UPGRADES
+[ ] On a new character, expect the tour alone. On an upgraded 0.8.x
+    character, expect What's New. Click Show all versions and scroll to
+    0.1.0. Click Got it and /reload. The window should stay closed.
+[ ] Open /wlp news and /wlp versions. Check both buttons in General.
+    Confirm that the shop does not open and no messages are sent.
+[ ] Check that your messages, alert, sales and loot history are intact.
+[ ] If you returned all four boxes in Beta 2 and they still show as due,
+    type /wlp mail and check the sender and counts. For a missed pick,
+    confirm Already unlocked only if you actually picked it. Choose Already
+    returned > Confirm once for all picked boxes still due to that sender.
+    Expect one returned sale after /reload. Do not send the boxes again.
+
+2. FOUR BOXES, NO LETTER TEXT, NO TIP
+[ ] With a friend, test one incoming mail with four inexpensive locked
+    boxes, an empty body and 0c. Have a personal box in your bags too.
+    Collect all four. Select Customer boxes. Verify any ambiguous slots.
+[ ] If all are within skill, expect Mail unlock (4). Pick one and check
+    Stats > Business > Sales CSV. Look for one mail sale, one box, 0c and
+    mail_status unlocking. Inspect Mail orders below the Business details.
+[ ] Pick the rest. Expect the same sale with four boxes, awaiting_return
+    and Return mail (4). Pressing that button should open the order details.
+    The button should never offer to open the customer's boxes or pick yours.
+[ ] Compose a NEW message to that same character. Attach the four unopened
+    boxes. Verify the name and attachments before sending. After successful
+    delivery to the mail system and a bag update, check the same sale for
+    returned and four boxes. Expect zero due and your personal button back.
+    Type /reload and confirm the sale appears only once.
+
+3. PARTIAL RETURNS
+[ ] On a separate order, attach two of four unlocked boxes and cancel the
+    draft. All four should remain outstanding. Send only two to the original
+    sender. Expect partially_returned and two still due. Return those two.
+    Expect returned and one sale for the order.
+
+4. PERSONAL LOOT
+[ ] With two personal boxes in skill range, expect Unlock (2), Unlock (1),
+    Open (2), then Open (1). Compare coins and items with My Boxes before
+    and after. Check bag and world totals separately using a footlocker.
+[ ] Open a container with a stack. Compare the quantity increase in My
+    Boxes with Personal Loot CSV. Confirm up to 25 names by total, highest
+    first, then alphabetical for ties. Ordinary bag loot must stay out.
+[ ] Try Pick Pocket. Check the top 25 in both loot tabs. A stack of four
+    adds four. Look for "4 x Star Ruby" style lines without ranks, highest
+    quantities first. Check item names in alphabetical order for ties.
+
+5. MARKET AND HISTORY
+[ ] Check Market for the five most frequent advertisers and the newest
+    offer per rogue, up to 25 people. The separate Recent offers list
+    should be gone. Compare repeated posts against Competition CSV.
+[ ] Hover long posts. Check bank, steps, AH, auction house, bridge and
+    Trade District against the actual ad text. Offer areas should remain
+    separate from player locations. Check Most requested box level against
+    known Lockpicking requirements from requests, ignoring unknowns.
+[ ] Compare Business's five top tippers with Sales CSV grouped by customer.
+    Check Activity's 25 latest distinct customers. A repeat moves a customer
+    up. Older jobs should still be included in the export.
+[ ] Check that Clear History names the right tab, then cancel. Only test
+    deletion on disposable data. The other tabs and open mail must survive.
+
+6. TOUR, ICONS AND TIPS
+[ ] Replay /wlp tour. From a later step click Start tour over. Expect
+    step 1 and no loss of settings. Step 7 explains the job buttons.
+    Step 9 covers each Stats tab. Finish on step 10 should open Targeting.
+[ ] Check the yellow lock logo and copy all three community links. The
+    purple W should open a copy field for https://wootywoot.com/addons.
+[ ] Check tip presets 10s, 25s, 50s and 1g. Expect 1000, 2500, 5000 and
+    10000 copper. Restore your preferred setting.
+
+7. WHISPER REPLIES AND KEYWORDS
+[ ] Outside instances, open the shop. Enable Whispers, Recognize whispers
+    after my ads and popups. Leave Extra reply phrases and Auto-invite
+    keywords empty. Post with AD. Run /wlp reply ive got a one need picked
+    within five minutes. Expect one estimated box and no new card.
+[ ] Have a fresh, unblocked sender of unknown location whisper that exact
+    text. Expect one card, original wording, popup, "1 box · Type unknown"
+    and Ask boxes. No automatic invite, sale, skill estimate, box or tip.
+    Use fresh senders for "I've got a one need picked!", "ive got one need
+    picked" and "have 4 boxes". Expect 1, 1 and 4. Trade chat, "I got a 5",
+    "ive got a one minute wait" and a short reply after five minutes fail.
+[ ] Enter a distinctive keyword and press Enter. Try "inv, silver fox"
+    briefly with a helper. Check "INV please" and "one Silver Fox please".
+    "inventory" must not trigger inv. Use an open shop and no recent ad.
+    An unknown area should cause one lookup. Test same city, different city
+    and no result. Check for the different-city message in your own chat.
+[ ] A keyword invite should log the customer immediately. Have them join
+    and leave without trading, or wait over 15 minutes without service.
+    Check missed outcome and separate invite status. Test a completed
+    pick separately. Clear the keyword field after testing.
+
+8. DECLINE AND INVITE
+[ ] Test with a consenting helper outside combat. Open shop, enable
+    automatic first invites and decline-and-invite. Do not post an AD.
+    Have a new, same-city helper invite you without whispering first.
+    Expect a decline and one return invitation. Check for a stale popup.
+[ ] Repeat with a new player of unknown location. Expect a decline, then
+    a location check. A remote or unresolved player should receive no
+    return invitation. Check chat for a location or permission notice.
+[ ] Try another local helper after a whisper and another after an AD.
+    Test ordinary known boxes, full party, block list, already invited
+    customers and each option off. Close shop and confirm normal invites.
+    Check for duplicate requests and protected action messages.
+
+9. SHOP AND JOB BOARD
+[ ] Hover AD. Check elapsed posting times without a countdown. Open the
+    menu and send once. Hover the disabled channel. Watch the countdown
+    at 29 seconds and reactivation at 30. Other channels stay available.
+[ ] Hover Close shop, close, reopen and check again. Today should include
+    both openings but exclude closed time. Hover Last Job for name and tip.
+[ ] On a fresh job click Whisper once. Check for one offer and a Whispered
+    button. Click again. Expect an empty /w to that customer. Type your
+    response manually. Check short city names in whispers, ads and groups.
+[ ] Check Mark myself in a party. No marker should be applied by joining,
+    opening shop or clicking Unlock. Click Mark myself to place the icon.
+[ ] Check Trade again on the newest in-person job. Test a nearby customer
+    and a wrong target. Older and mail jobs must have no Trade again.
+    Confirm no tip, sale or box is added by clicking the button.
+[ ] Click Mark ad response. Only Undo ad response should replace it.
+    Compare Sales and My Ads for the last eligible ad and sends up to 15
+    seconds before it. Confirm no later ads or duplicate sales. Check two
+    picks within five minutes, a separate visit later and all seven CSVs.
+
+10. MUTING, SOUNDS AND PLAYER INFO
+[ ] Shift-right-click × on a public job that is an advert. Check their next
+    ad is hidden in WoW chat, silent and still counted in Competition CSV.
+    Have them whisper you. Verify a normal private request still works.
+    Reload, then click × in Muted advertisers. Confirm visibility returns.
+[ ] Shift-left-click × on a request. Confirm no new popup from that player.
+    Verify WoW chat and the ignore list are unchanged. Click × under Block
+    list to unblock and confirm the next request appears.
+[ ] Try Gold looted. Try Local Only, All Rogues and a different Stealth
+    channel. Check each preview and the absence of a separate slider or
+    preview button. Off should be quiet. Check five seconds between
+    automatic alerts. Muted or throttled ads should still count.
+[ ] Use ? in Market, a job, Activity and a receipt. Test full name,
+    class color, level, timestamp and area. Try an offline player, repeated
+    clicks, a manual /who and a reload. Check for wrong-name results.
+
+For a bug report, include the version, step, expected and actual counts,
+other mail or loot addons, and any Lua error. For mail, include whether
+you sent a new letter or replied. Redact player names and private messages.
