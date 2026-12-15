@@ -1,5 +1,35 @@
 -- Run through the real PLAYER_LOGIN entry point once per Lua process.
 return function(A,eq,fire,objects,chat,invites,mode)
+    if mode=="malformed" then
+        local notices=0
+        local original=A.print
+        A.print=function() notices=notices+1 end
+        for i,profile in ipairs({{channels="invalid"},{mail={pending={}}},
+                {jobs={{id=1,name="No key",trades={}}}}, {history={ads="invalid"}},
+                {mail={pending={},orders={{name="Test",units=false}}}}}) do
+            WootyLockpickingProfile=profile
+            fire("PLAYER_LOGIN")
+            eq(notices,i,"invalid profile reported once")
+            eq(WootyLockpickingProfile,profile,"original profile preserved")
+            eq(profile.messages,nil,"no partial initialization")
+            eq(A.db,nil,"no active profile")
+            eq(SlashCmdList.WOOTYLOCKPICKING,nil,"commands inactive")
+        end
+        A.print=original
+        return
+    end
+    if mode=="nonrogue" then
+        UnitClass=function() return "Mage","MAGE" end
+        fire("PLAYER_LOGIN")
+        WootyLockpicking_OpenAd()
+        eq(WootyLockpickingProfile,nil,"no profile created for another class")
+        eq(SlashCmdList.WOOTYLOCKPICKING,nil,"no slash command for another class")
+        eq(WootyLockpickingBar,nil,"no shop for another class")
+        eq(WootyLockpickingPick,nil,"no trade action for another class")
+        eq(WootyLockpickingBags,nil,"no bag action for another class")
+        eq(#chat+#invites,0,"non-rogue binding is silent")
+        return
+    end
     local current = A.VERSION
     local fresh = mode=="fresh" or mode=="fresh-combat"
     local busy = mode=="combat" or mode=="fresh-combat"

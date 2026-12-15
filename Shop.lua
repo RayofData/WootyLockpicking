@@ -11,13 +11,9 @@ local function listed(s,list)
     end
     return false
 end
-local function inviteKeyword(message,src,normal,reason)
+local function inviteKeyword(message,src)
     if not A.open or src~="WHISPER" or A.db.inviteKeywords=="" then return end
-    -- Excluded messages cannot start an invite or provide its missing location.
-    if not normal and reason~="no lockpicking request" then return false,true end
-    local text=words(message)
-    if listed(text,A.db.adReplyIgnore) then return false,true end
-    return listed(text,A.db.inviteKeywords)
+    return listed(words(message),A.db.inviteKeywords)
 end
 local sellers={"wts","lfw","selling","my services","opening lockboxes","opening boxes","free lockpicking","tips welcome","tips appreciated","can open your","can pick your","lockpicking service","lockpicking services","lockpicking available","open your boxes","your lockboxes","rogue for hire","i can open","i can pick","i can unlock","i open","i pick","bring me","opening your","picking your","picking lockboxes","open boxes for tips","free box opening"}
 local buyers={"lf","lf1","wtb","need","looking for","anyone","any rogue","any rogues","anybody","please","pls","plz","can you","could you","can someone","my box","my boxes","will tip","need someone","unlock my","open my","pick my"}
@@ -239,10 +235,10 @@ local function selectBox(row,rank)
     end
     return (rank and unknown) or row.listedBoxes[1]
 end
-function A.updateFilter(row,rank)
+function A.updateFilter(row,rank,zone)
     if row.listedBoxes and not row.boxNumericOnly then row.box=selectBox(row,rank) end
     local high=A.db.hideHigh and rank and row.box and row.box.need and row.box.need>rank
-    local here=A.db.hideAway and A.zone()
+    local here=A.db.hideAway and (zone or A.zone())
     local away=here and here~=UNKNOWN and here~=UNKNOWNOBJECT and row.zone and time()-(row.locAt or 0)<=300
         and cityID(row.zone)~=cityID(here) and knownCity(row.zone)
     local reason=high and (away and "Above skill and elsewhere" or "Above skill") or (away and "Elsewhere" or nil)
@@ -255,16 +251,19 @@ function A.updateFilter(row,rank)
     row.filtered=reason
     return changed
 end
-function A.updateFilters()
+function A.updateFilters(rank)
+    if not next(A.rows) then return false end
     local changed=false
-    local rank=A.skill()
+    rank=rank or A.skill()
+    local zone=A.db.hideAway and A.zone()
     for _,row in pairs(A.rows) do
-        if A.updateFilter(row,rank) then changed=true end
+        if A.updateFilter(row,rank,zone) then changed=true end
     end
     return changed
 end
-function A.inGroup(k)
+function A.inGroup(k,roster)
     if not k then return end
+    if roster then return roster[k] end
     local raid=IsInRaid and IsInRaid()
     local count=raid and (GetNumGroupMembers() or 0) or (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0)
     for i=1,count do
@@ -364,15 +363,16 @@ end
 local function sync(row)
     if row.request then
         local r=row.request
+        if row.zone and r.zone~=row.zone then A.Options.RefreshMarket() end
         r.zone=row.zone or r.zone
         if row.listedBoxes then
             if row.savedTypes~=row.listedBoxes then
                 A.history.saveTypes(r,row.listedBoxes)
+                A.Options.RefreshMarket()
                 row.savedTypes=row.listedBoxes
             end
             if r.detection~="linked_item" and r.detection~="numeric" then r.need=row.listedBoxes[1].need end
             r.above=aboveSkill(row.listedBoxes,r.need,r.rank)
-
         end
     end
 end
@@ -417,9 +417,10 @@ local function full()
     return IsInRaid() and GetNumGroupMembers()>=40 or not IsInRaid() and IsInGroup() and GetNumGroupMembers()>=5
 end
 local function eligible(row)
-    A.updateFilter(row,A.skill())
+    local rank=A.skill()
+    A.updateFilter(row,rank)
     if row.filtered or A.db.blocked[row.key] or (row.class and A.db.skipClasses[row.class]) then return false end
-    return same(row) and not (row.box and row.box.need and A.skill() and row.box.need>A.skill())
+    return same(row) and not (row.box and row.box.need and rank and row.box.need>rank)
 end
 -- A single queue for the invite flow and every player info button. Do not
 -- change SetWhoToUi: the player's own Who window keeps its normal routing.
@@ -484,7 +485,7 @@ function A.lookupPlayer(name)
 end
 -- The same cooldown drives the click guard and the text on the queue card.
 function A.invitePending(row,now)
-    return row.lastInvite and now-row.lastInvite<30
+    return row.lastInvite and now-row.lastInvite<A.history.inviteSeconds
 end
 -- A pending lookup never grants permission to invite after settings change.
 local function activeKeyword(row)
@@ -502,13 +503,13 @@ local function automatic(row)
         local need=row.box and row.box.need
         return not need or (A.skill() or 0)>=need
     end
-    if row.keyword and not A.db.channels.WHISPER then return false end
+    if not A.db.channels[row.source] or (row.keyword and not A.db.channels.WHISPER) then return false end
     local keyword=activeKeyword(row)
     if keyword or row.adReply then
         if A.trade and A.trade.key==row.key then return false end
         if not keyword then
             if not A.db.adReplies or not A.db.adReplyInvite then return false end
-            if not A.recentAd() or time()-(row.request.firstWhisper or 0)>300 then return false end
+            if not A.recentAd(row.adReply) or time()-(row.request.firstWhisper or 0)>300 then return false end
         end
         if not row.box or not row.box.need then return true end
     elseif not A.db.autoInvite or not row.box or not row.box.need then
@@ -537,6 +538,11 @@ local function inviteLocalReply(row,heard)
     end
     if automatic(row) then A.invite(row,false) end
 end
+-- A location reply or an outside invitation can beat a manual /who.
+-- Keep the lookup for the card, but consume its one invitation attempt.
+local function consumeInviteLookup(row)
+    if pendingWho and pendingWho.row==row then pendingWho.invite=nil end
+end
 function A.invite(row,manual)
     if A.rows[row.key]~=row or not A.open or A.inGroup(row.key) or A.db.blocked[row.key] then return end
     if not same(row) then
@@ -563,6 +569,7 @@ function A.invite(row,manual)
     end
     local fn=(C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
     if not fn then A.print("Invites are unavailable.") return end
+    consumeInviteLookup(row)
     row.triedInvite=true
     reverseExcluded[row.key]=time()
     local ok,result=pcall(fn,row.name)
@@ -592,16 +599,15 @@ local function applyWho(name,zone,lv,class,race,guild)
     lookupStates[k]=nil
     local pending=pendingWho
     if pending then endLookup(nil) end
-    A.UI.refreshPlayerTooltip()
-    if A.Options and A.Options.RefreshMarket then A.Options.RefreshMarket() end
     if A.trade and A.trade.key==k then A.mergeCustomer(A.trade,seen) end
     local row=A.rows[k]
-    if not row then return end
+    if not row then return false end
     location(row,seen.zone)
     row.level=seen.level or row.level
     A.mergeCustomer(row,seen)
     sync(row)
-    A.updateFilter(row,A.skill())
+    local rank=A.skill()
+    A.updateFilter(row,rank)
     if pending and reversePending==row then
         reversePending=nil
         A.finishReverse(row)
@@ -609,7 +615,14 @@ local function applyWho(name,zone,lv,class,race,guild)
         A.invite(row,true)
     end
     inviteLocalReply(row)
-    A.refresh()
+    return true
+end
+-- nil means the result was ignored, false means only player details changed.
+local function refreshWho(boardChanged)
+    if boardChanged==nil then return end
+    A.UI.refreshPlayerTooltip()
+    A.Options.RefreshMarket()
+    if boardChanged then A.refresh() end
 end
 A.register("WHO_LIST_UPDATE",function()
     lookupBusy()
@@ -639,7 +652,14 @@ A.register("WHO_LIST_UPDATE",function()
         elseif n==0 then endLookup("No result or offline") end
         return
     end
-    for _,r in pairs(found) do if r then applyWho(unpack(r,1,6)) end end
+    local boardChanged
+    for _,r in pairs(found) do
+        if r then
+            local changed=applyWho(unpack(r,1,6))
+            if changed~=nil then boardChanged=boardChanged or changed end
+        end
+    end
+    refreshWho(boardChanged)
 end)
 local function alreadyGrouped(row)
     row.status="Already grouped"
@@ -657,7 +677,7 @@ A.register("CHAT_MSG_SYSTEM",function(msg)
     if not name then name,lv,zone=msg:match("^([^:]+):%s*[Ll]evel%s+(%d+).- %- (.+)$") end
     if name then
         zone=zone and zone:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):match("^%s*(.-)%s*$")
-        applyWho(name,zone,lv)
+        refreshWho(applyWho(name,zone,lv))
     end
     -- English client messages can include colored links and two-part names.
     local clean=msg:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r",""):gsub("|H.-|h",""):gsub("|h","")
@@ -669,6 +689,7 @@ A.register("CHAT_MSG_SYSTEM",function(msg)
         if k and not A.db.blocked[k] then
             local r=A.rows[k]
             local recorded=A.history.noteInvite(k,r and r.request)
+            if r then consumeInviteLookup(r) end
             if r and recorded and not r.triedInvite then
                 r.triedInvite=true r.attempts=1 r.lastInvite=recorded.invitedAt
                 r.waiting=nil r.manualWait=nil
@@ -756,13 +777,15 @@ function A.hear(message,name,src,channel,guid,lineID)
     local row=A.rows[k]
     local follow=A.open and row and direct
     local city,ambiguous=namedCity(message)
-    local adMatch,quantity=A.matchAdReply(message,src,ok,reason,city)
-    local keyword,excluded=inviteKeyword(message,src,ok,reason)
-    if direct and A.open and not ok and not adMatch and not keyword and
-        (reason~="no lockpicking request" or listed(words(message),A.db.adReplyIgnore)) then
-        reverseExcluded[k]=time()
+    local adMatch,quantity,ignored=A.matchAdReply(message,src,ok,reason,city)
+    -- Excluded messages cannot supply a missing location on an existing card.
+    -- Independent lockpicking requests still use the ordinary matching rules.
+    if direct and not ok and (reason~="no lockpicking request" or ignored) then
+        if A.open then reverseExcluded[k]=time() end
+        return
     end
-    if excluded and follow and activeKeyword(row) then return end
+    if ignored and follow and (activeKeyword(row) or row.adReply) then return end
+    local keyword=not ignored and inviteKeyword(message,src)
     if adMatch and not ok then ok=true detected="ad_reply" end
     if keyword and not ok then ok=true detected="keyword" end
     if quantity and primary and primary.numeric then
@@ -789,28 +812,33 @@ function A.hear(message,name,src,channel,guid,lineID)
         end
     end
     if not ok and not follow then return end
+    local here=A.zone()
     local zone=city
     if not ambiguous and not zone then
-        if src=="SAY" or src=="YELL" then zone=A.zone()
+        if src=="SAY" or src=="YELL" then zone=here
         elseif src=="GENERAL" then zone=(channel or ""):match("%s%-%s(.+)$") end
     end
-    local rec
-    if ok then
-        for _,box in ipairs(boxes or {}) do
-            local plain=message:lower():gsub("|hitem:.-|h",""):gsub("|h",""):gsub("[%[%]]","")
+    if boxes and #boxes>0 then
+        -- Lua pattern classes match individual bytes, so normalize the UTF-8 sign first.
+        local plain=message:lower():gsub("|hitem:.-|h",""):gsub("|h",""):gsub("[%[%]]",""):gsub("×","x")
+        for _,box in ipairs(boxes) do
             local term=box.name:lower():gsub("(%W)","%%%1")
-            local q=plain:match("(%d+)%s*[x×]%s*"..term) or plain:match("(%d+)%s+"..term)
-                or plain:match(term.."%s*[x×]%s*(%d+)")
+            local q=plain:match("(%d+)%s*x%s*"..term) or plain:match("(%d+)%s+"..term)
+                or plain:match(term.."%s*x%s*(%d+)")
             box.quantity=tonumber(q)
         end
-        local rank=A.skill()
+    end
+    local rec,rank
+    if ok then
         local required=primary and primary.need
-        local above,away
-        above=aboveSkill(boxes,required,rank)
-        if zone and A.zone() and knownCity(zone) then away=cityID(zone)~=cityID(A.zone()) end
-        rec=A.history.newRequest(k,src,time(),required,detected,boxes,zone,above,away,adMatch,quantity)
+        local away
+        if zone and here and knownCity(zone) then away=cityID(zone)~=cityID(here) end
+        rec=A.history.newRequest(k,src,time(),required,detected,boxes,zone,nil,away,adMatch,quantity)
+        rank=rec.rank
+        rec.above=aboveSkill(boxes,required,rank)
         rec.message=plainChat(message,name)
-
+    else
+        rank=A.skill()
     end
     if not A.open then return end
     local fresh=not row
@@ -841,23 +869,22 @@ function A.hear(message,name,src,channel,guid,lineID)
     row.sequence=activitySequence
     if fresh or (rec and not follow) then row.original=message row.reply=nil row.whispered=nil
     elseif follow then row.reply=message end
-    row.line=message
     if follow then row.status="Replied" row.replied=time() end
-    if not boxes and follow then boxes=A.chatBoxes(message) end
     if primary and primary.numeric and follow and not row.listedBoxes then
         row.request.need=primary.need row.request.detection="numeric"
     end
     if boxes and #boxes>0 then
         row.listedBoxes=boxes
         row.boxNumericOnly=nil
-        if not ok then row.request.detection=message:find("|Hitem:",1,true) and "linked_item" or "name" end
+        if not ok then
+            row.request.detection=detected or "name"
+            row.request.need=primary and primary.need or boxes[1].need
+        end
     elseif primary and primary.numeric and not row.listedBoxes then
         row.box=primary row.boxNumericOnly=true
     end
     if ambiguous then row.zone=nil row.locAt=nil
-    elseif city then location(row,city)
-    elseif src=="SAY" or src=="YELL" then location(row,A.zone())
-    elseif src=="GENERAL" then location(row,(channel or ""):match("%s%-%s(.+)$")) end
+    else location(row,zone) end
     if A.text(guid) and UnitTokenFromGUID then
         local unit=UnitTokenFromGUID(guid)
         if A.text(unit) then A.observe(row,unit) end
@@ -868,8 +895,8 @@ function A.hear(message,name,src,channel,guid,lineID)
     A.observe(row,"target")
     A.observe(row,A.inGroup(k))
     sync(row)
-    if row.zone and A.zone() and knownCity(row.zone) then row.request.away=cityID(row.zone)~=cityID(A.zone()) end
-    A.updateFilter(row,A.skill())
+    if row.zone and here and knownCity(row.zone) then row.request.away=cityID(row.zone)~=cityID(here) end
+    A.updateFilter(row,rank,here)
     if (adMatch or keyword) and not row.filtered and not (IsInInstance and IsInInstance()) then
         A.revealShop(true)
     end
@@ -893,13 +920,17 @@ A.register("GROUP_ROSTER_UPDATE",function()
     local raid=IsInRaid and IsInRaid()
     local count=raid and (GetNumGroupMembers() or 0) or (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0)
     local complete=true
+    local roster={}
     for i=1,count do
         local unit=(raid and "raid" or "party")..i
         local k=key(A.identity.UnitAddress(unit))
-        if k then A.history.noteJoin(k) else complete=false end
+        if k then
+            roster[k]=unit
+            A.history.noteJoin(k)
+        else complete=false end
     end
     for _,r in pairs(A.rows) do
-        local unit=A.inGroup(r.key)
+        local unit=roster[r.key]
         if unit then
             A.observe(r,unit)
             sync(r)
@@ -911,7 +942,7 @@ A.register("GROUP_ROSTER_UPDATE",function()
         end
     end
     A.applyMarker()
-    A.refresh()
+    A.refresh(roster)
 end)
 local function observeQueuedUnit(unit)
     if not A.text(unit) then return end
@@ -945,8 +976,9 @@ local function canReverse(r)
         or not ((C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit) then return false end
     if r.source~="PARTY_INVITE" and not A.db.channels[r.source] then return false end
     if IsInGroup() and C_PartyInfo and C_PartyInfo.CanInvite and not C_PartyInfo.CanInvite() then return false end
-    A.updateFilter(r,A.skill())
-    if r.filtered or (r.box and r.box.need and (A.skill() or 0)<r.box.need) then return false end
+    local rank=A.skill()
+    A.updateFilter(r,rank)
+    if r.filtered or (r.box and r.box.need and (rank or 0)<r.box.need) then return false end
     return r.source=="PARTY_INVITE" or r.source=="WHISPER" or r.source=="BN" or (r.box and r.box.need)
 end
 
@@ -1030,7 +1062,7 @@ A.register("PARTY_INVITE_REQUEST",function(name,tank,healer,damage,_,_,_,guid,qu
     if fresh then A.revealShop(true) A.refresh() end
 end)
 
--- Realm-aware Battle.net character selection adapted from Wooty Portals.
+-- Realm-aware Battle.net character selection adapted from Wooty's work. See LICENSE-Wooty.txt.
 local ns=A
 local function plain(value, kind)
     if value == nil or ns.IsSecret(value) or type(value) ~= kind then

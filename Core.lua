@@ -42,9 +42,32 @@ function A.moreRecent(j,prior)
     if x~=y then return x>y end
     return j.id>prior.id
 end
+local profileTables={"messages","enabled","route","channels","blocked","advertisers","jobs","requests","spots","skipClasses","shopSeconds","personalBoxes"}
+-- Check structures used during login before defaults or history updates touch
+-- the saved table. An incomplete mailbox must never look like an empty one.
+function A.profileProblem(saved)
+    if type(saved)~="table" then return "profile" end
+    for _,k in ipairs(profileTables) do
+        if saved[k]~=nil and type(saved[k])~="table" then return k end
+    end
+    local mail=saved.mail
+    if mail~=nil then
+        if type(mail)~="table" or type(mail.pending)~="table" or type(mail.orders)~="table" then return "mail" end
+        for _,order in ipairs(mail.orders) do
+            if type(order)~="table" or type(order.units)~="table"
+                or not (A.text(order.key) or A.identity.Key(order.name)) then return "mail orders" end
+        end
+    end
+    for _,job in ipairs(saved.jobs or {}) do
+        if type(job)~="table" or not A.text(job.key) or type(job.id)~="number" or type(job.trades)~="table" then
+            return "jobs"
+        end
+    end
+    return A.history.profileProblem(saved.history)
+end
 function A.init(saved)
     A.db=saved
-    for _,k in ipairs({"messages","enabled","route","channels","blocked","advertisers","jobs","requests","spots","skipClasses","shopSeconds","personalBoxes"}) do
+    for _,k in ipairs(profileTables) do
         saved[k]=saved[k] or {}
     end
     for _,t in ipairs(A.templates) do
@@ -90,21 +113,25 @@ local catalog={
     {6354,1,"Small Locked Chest"},{6355,70,"Sturdy Locked Chest"},{13875,175,"Ironbound Locked Chest"},{13918,250,"Reinforced Locked Chest"}
 }
 A.catalog=catalog
-local byID={}
-for _,r in ipairs(catalog) do byID[r[1]]=r end
-function A.catalogName(id)
-    local row=byID[id]
+local byID,byName,phrases={},{},{}
+for _,r in ipairs(catalog) do
+    local name=r[3]:lower()
+    byID[r[1]],byName[name]=r,r
+    phrases[#phrases+1]={r,name}
+    local short,count=name:gsub(" lockbox$"," box")
+    if count>0 then phrases[#phrases+1]={r,short} end
+end
+function A.catalogName(id,name)
+    local row=byID[id] or (name and byName[name:lower()])
     return row and row[3]
 end
 function A.box(name,link)
     if A.excludedContainer(name) then return end
     local id=link and tonumber(link:match("item:(%d+)"))
-    local r=byID[id]
-    if not r and name then
-        for _,v in ipairs(catalog) do if name:lower()==v[3]:lower() then r=v break end end
-    end
+    local lower=name and name:lower()
+    local r=byID[id] or byName[lower]
     if r then return {id=r[1],need=r[2],name=name or r[3]} end
-    if name and (name:lower():find("lockbox",1,true) or name:lower():find("junkbox",1,true) or name:lower():find("locked chest",1,true)) then
+    if lower and (lower:find("lockbox",1,true) or lower:find("junkbox",1,true) or lower:find("locked chest",1,true)) then
         return {id=id,name=name}
     end
 end
@@ -135,12 +162,7 @@ function A.chatBoxes(message)
             start=right+1
         end
     end
-    for _,entry in ipairs(catalog) do
-        local name=entry[3]:lower()
-        matchName(entry,name)
-        local short,count=name:gsub(" lockbox$"," box")
-        if count>0 then matchName(entry,short) end
-    end
+    for _,p in ipairs(phrases) do matchName(p[1],p[2]) end
     table.sort(matches,function(a,b) return a[1]<b[1] or a[1]==b[1] and a[2]>b[2] end)
     local boxes,seen,last={}, {},0
     for _,match in ipairs(matches) do
@@ -152,6 +174,10 @@ function A.chatBoxes(message)
         end
     end
     return boxes
+end
+function A.pickLockName()
+    return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(1804))
+        or (GetSpellInfo and GetSpellInfo(1804)) or "Pick Lock"
 end
 function A.skill()
     if C_SkillInfo then
@@ -182,8 +208,8 @@ function A.skill()
     local manual=A.db and A.db.manualRank
     if manual and manual>0 then return manual end
 end
-function A.colorNeed(need)
-    local rank=A.skill()
+function A.colorNeed(need,rank)
+    rank=rank or A.skill()
     if not rank or not need then return "|cffaaaaaa" end
     local gap=rank-need
     if gap<0 then return "|cffff6565" end
@@ -219,7 +245,7 @@ function A.parsePrice(value)
 end
 local initials={["Stormwind City"]="SW",Stormwind="SW",Ironforge="IF",Darnassus="DARN",
     Orgrimmar="ORG",Undercity="UC",["Thunder Bluff"]="TB"}
-function A.expand(key,row,channel)
+function A.expand(key,row)
     row=row or {}
     local zone=A.zone() or "location unknown"
     local spot=A.db.spots[zone]

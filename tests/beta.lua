@@ -90,6 +90,7 @@ return function(A,eq,fire,advance,objects,chat,invites,units)
                 eq(visibleLine(label)~=nil,true,"stats tour "..label)
             end
         elseif i==10 then
+            eq(visibleLine("Find more WootyWoot WoW Forever Addons at https://wootywoot.com/addons")~=nil,true,"tour website")
             for _,service in ipairs({"Discord","YouTube","WootyWoot addons"}) do
                 click(element(service))
                 local copy=WootyLockpickingExport
@@ -135,6 +136,7 @@ return function(A,eq,fire,advance,objects,chat,invites,units)
     eq(visibleLine("Meeting spot in my current zone")~=nil,true,"meeting setting remains in Messages")
     visit("general")
     eq(visibleLine("Enable the Mark myself button")~=nil,true,"marker remains in General")
+    eq(visibleLine("Find more WootyWoot WoW Forever Addons at https://wootywoot.com/addons")~=nil,true,"general website")
     click(element("Show sample customers"))
     click(card("Mira Sample").remove)
     eq(A.demo,nil,"clear sample with x")
@@ -523,4 +525,56 @@ return function(A,eq,fire,advance,objects,chat,invites,units)
     eq(#M.db.orders,0,"confirm all four at once")
     eq(A.db.jobs[1].mailStatus,"returned","manual return finalizes sale")
     eq(M.panel:IsShown(),false,"no stuck awaiting-return message")
+
+    -- The inbox can lag the bag update for the entire matching window.
+    clean()
+    local delayed=box(4634,"Item-delayed")
+    bag={} out={} inbox={{from=sender,boxes={delayed}}}
+    fire("MAIL_SHOW")
+    bag={delayed}
+    fire("BAG_UPDATE_DELAYED")
+    for _,seconds in ipairs({7,1,1,3}) do
+        advance(seconds)
+        fire("BAG_UPDATE_DELAYED")
+        eq(button.nextBox,nil,"pending arrival protected through second 12")
+        eq(button.attr.macrotext1,nil,"no personal macro during arrival matching")
+    end
+    inbox={}
+    fire("MAIL_INBOX_UPDATE")
+    eq(#M.db.pending,1,"attachment still matches at second 12")
+    M.choose(M.db.pending[1],true)
+    eq(button.nextBox.guid,delayed.guid,"classified box available for mail unlock")
+    fire("MAIL_CLOSED")
+    delayed.locked=false
+    fire("BAG_UPDATE_DELAYED")
+    eq(#A.db.personalBoxes,0,"delayed arrival never counted as personal")
+
+    -- A box missing before this visit cannot be the one just sent.
+    local copy=box(4634,"Item-copy")
+    copy.locked=false
+    bag={copy}
+    fire("BAG_UPDATE_DELAYED")
+    advance(600)
+    fire("MAIL_SHOW")
+    out={copy} bag={}
+    fire("BAG_UPDATE_DELAYED") fire("MAIL_SEND_INFO_UPDATE")
+    hooks.SendMail(sender) fire("MAIL_SEND_SUCCESS")
+    eq(#M.db.orders,1,"sending another copy does not settle a pre-missing order")
+    eq(A.db.jobs[1].mailStatus,"awaiting_return","original remains outstanding")
+    bag={delayed} out={}
+    fire("BAG_UPDATE_DELAYED") fire("MAIL_SEND_INFO_UPDATE")
+    bag={} out={delayed}
+    fire("BAG_UPDATE_DELAYED") fire("MAIL_SEND_INFO_UPDATE")
+    advance(90)
+    hooks.SendMail(sender) fire("MAIL_SEND_SUCCESS")
+    eq(#M.db.orders,0,"original returned even after composing a long letter")
+    fire("MAIL_CLOSED")
+    clean()
+    bag={} out={} inbox={}
+    fire("MAIL_SHOW")
+    bag={box(4634,"Item-unrelated")}
+    fire("BAG_UPDATE_DELAYED")
+    advance(13) fire("BAG_UPDATE_DELAYED")
+    eq(button.nextBox.guid,bag[1].guid,"unmatched arrival released after window")
+    fire("MAIL_CLOSED")
 end

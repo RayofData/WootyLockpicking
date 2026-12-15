@@ -2,6 +2,7 @@ local _, A = ...
 local H = {}
 A.history = H
 H.schema = 4
+H.inviteSeconds=30
 local pending, delivered, byIdentity, jobsByID = {}, {}, {}, {}
 -- Invitation tracking also survives dismissing the card in this session.
 local watching={}
@@ -16,6 +17,7 @@ local function missKeyword(r,at)
     if r.keywordInvite and r.outcome=="invited" and not r.job then
         r.outcome="missed"
         r.outcomeAt=at or time()
+        A.Options.RefreshMarket()
     end
 end
 function H.outcome(r)
@@ -31,7 +33,7 @@ function H.inviteStatus(r,now)
     if r.acceptedAt then return "accepted" end
     if r.failedAt then return "not_accepted" end
     if not r.invitedAt or r.inviteUnknown then return "unknown" end
-    if (now or time())-r.invitedAt>=30 then return "not_accepted" end
+    if (now or time())-r.invitedAt>=H.inviteSeconds then return "not_accepted" end
     return "pending"
 end
 
@@ -87,6 +89,13 @@ end
 -- An ad ID captures send order even when a whisper and multiple sends
 -- have identical second-resolution timestamps. Zero means no preceding ad.
 local adIndex={}
+function H.openingAd(id)
+    local opening=H.opening
+    if not opening then return end
+    if not id then return opening.last end
+    -- An older contact keeps its original send, even across a repost or reopen.
+    if opening.firstAdID and id>=opening.firstAdID then return A.db.history.ads[adIndex[id]] end
+end
 function H.lastAd(at)
     local ads=A.db.history.ads
     for i=#ads,1,-1 do
@@ -166,11 +175,19 @@ local function markTradeRequest(job)
     job.acquisition="organic_request"
 end
 
+local historyTables={"customers","observations","ads","intervals","counters","items","competition","pockets"}
+function H.profileProblem(h)
+    if h==nil then return end
+    if type(h)~="table" then return "history" end
+    for _,k in ipairs(historyTables) do
+        if h[k]~=nil and type(h[k])~="table" then return "history."..k end
+    end
+end
 function H.init()
     local db=A.db
     db.history=db.history or {}
     local h=db.history
-    for _,k in ipairs({"customers","observations","ads","intervals","counters","items","competition","pockets"}) do h[k]=h[k] or {} end
+    for _,k in ipairs(historyTables) do h[k]=h[k] or {} end
     if not h.dataset then
         local guid=UnitGUID and A.text(UnitGUID("player"))
         h.dataset=table.concat({guid or A.identity.Key(A.identity.UnitAddress("player")) or "rogue",time(),math.random(1,999999999)},"/")
@@ -299,6 +316,7 @@ function H.newRequest(key,source,at,need,detected,boxes,zone,above,away,reply,qu
     if missed(r) then r.outcome="missed" end
     H.saveTypes(r,boxes)
     A.db.requests[#A.db.requests+1]=r
+    A.Options.RefreshMarket()
     local p=pending[key]
     if p and at>p.untilTime then expire(p,p.untilTime) p=nil end
     if not p then p={requests={}} pending[key]=p end
@@ -340,6 +358,7 @@ function H.noteInvite(key,r,keywordCustomer)
         customer(r,keywordCustomer,now)
     end
     watching[key]=r
+    A.Options.RefreshMarket()
     if p then p.untilTime=math.max(p.untilTime,now+900) end
     return r
 end
@@ -348,6 +367,7 @@ function H.noteJoin(key)
     if not r then return end
     if time()-r.invitedAt<=900 then r.acceptedAt=time() end
     watching[key]=nil
+    A.Options.RefreshMarket()
 end
 function H.noteInviteFailed(key)
     local r=watching[key]
@@ -355,6 +375,7 @@ function H.noteInviteFailed(key)
         r.failedAt=time()
         missKeyword(r,r.failedAt)
         watching[key]=nil
+        A.Options.RefreshMarket()
     end
 end
 -- Remove only the selected request. Other requests and completed sales
@@ -362,6 +383,7 @@ end
 function H.falsePositive(key,r)
     if not r or r.detached or r.job then return end
     r.detached=true
+    A.Options.RefreshMarket()
     if watching[key]==r then watching[key]=nil end
     local rows=A.db.requests
     for i=#rows,1,-1 do
@@ -392,6 +414,7 @@ function H.endRequest(r,outcome)
     if r and r.id and r.outcome=="pending" then r.outcome=outcome r.outcomeAt=time() end
 end
 function H.link(job,t,at)
+    A.Options.RefreshMarket()
     jobsByID[job.id]=job
     customer(job,t,at)
     if not (t.picked and t.box) then return end
@@ -462,10 +485,12 @@ function H.ad(channel,variant,message)
     local ad={id=H.id("ad"),at=time(),channel=channel,variant=variant,message=message,
         zone=zone,spot=zone and A.db.spots[zone],interval=h.active,level=level(),rank=A.skill()}
     h.ads[#h.ads+1]=ad
+    A.Options.RefreshMarket()
     adIndex[ad.id]=#h.ads
     if A.open and H.opening then
         local label=channel:gsub("^%d+%.%s*",""):gsub("%s+%-.*$","")
         H.opening.channels[label]=ad
+        H.opening.firstAdID=H.opening.firstAdID or ad.id
         H.opening.last=ad
     end
     return ad
@@ -486,6 +511,7 @@ function H.attribute(job,marked,ad)
     job.adResponse=marked or nil
     job.adID=marked and ad and ad.id or nil
     job.attributionAt=time()
+    A.Options.RefreshMarket()
     return true
 end
 
@@ -551,7 +577,7 @@ function H.clear(section)
         h.items=keep
     end
     if A.refresh then A.refresh() end
-    if A.Options then A.Options.RefreshBoxGuide() end
+    if A.Options then A.Options.RefreshBoxGuide() A.Options.RefreshMarket() end
 end
 A.register("PLAYER_LOGOUT",function()
     H.interval(false,"logout")

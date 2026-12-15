@@ -5,6 +5,10 @@ local M={}
 A.mail=M
 local db,inventory,letters,mailOpen,arrivals,departures,bindings
 local staged,outgoing,confirmed,settleSend,sync
+local MATCH_SECONDS=12
+local SEND_SECONDS=5
+-- Session-only evidence. A saved missing flag cannot establish a return.
+local seenInMailbox,attachedAt
 local function key(s)
     if not A.text(s) then return end
     return A.identity.Key((s:gsub("^%s+",""):gsub("%s+$",""):gsub("%s+"," ")))
@@ -25,7 +29,7 @@ function M.init()
     db=A.db.mail
     inventory,letters,arrivals,departures,bindings={},{},{},{},{}
     mailOpen,staged,outgoing=nil,nil,nil
-    M.inventoryList=inventory
+    seenInMailbox,attachedAt=nil,nil
     M.db=db
     confirmed=nil
     -- An older profile can have picked boxes that never made it into Sales.
@@ -189,7 +193,7 @@ function M.protect(r)
     end
     -- A container update can arrive before the inbox update.
     for _,v in ipairs(arrivals or {}) do
-        if same(v.ref,r) and GetTime()-v.seen<8 then return true end
+        if same(v.ref,r) and GetTime()-v.seen<=MATCH_SECONDS then return true end
     end
     return false
 end
@@ -279,10 +283,10 @@ end
 local function pair()
     for i=#departures,1,-1 do
         local e=departures[i]
-        if GetTime()-e.seen>12 then table.remove(departures,i)
+        if GetTime()-e.seen>MATCH_SECONDS then table.remove(departures,i)
         else
             for n,a in ipairs(arrivals) do
-                if same(a.ref,e.box) and GetTime()-a.seen<=12 then
+                if same(a.ref,e.box) and GetTime()-a.seen<=MATCH_SECONDS then
                     table.remove(arrivals,n)
                     table.remove(departures,i)
                     local r,l=a.ref,e.letter
@@ -312,7 +316,7 @@ local function counts(list)
 end
 function M.inventory(list)
     local old=inventory
-    inventory=list M.inventoryList=list
+    inventory=list
     if mailOpen or #departures>0 then
         local before,after=counts(old),counts(list)
         local known={}
@@ -324,7 +328,7 @@ function M.inventory(list)
                 if r.locked~=false then add(arrivals,{ref=r,seen=GetTime()}) end
             end
         end
-        for i=#arrivals,1,-1 do if GetTime()-arrivals[i].seen>12 then table.remove(arrivals,i) end end
+        for i=#arrivals,1,-1 do if GetTime()-arrivals[i].seen>MATCH_SECONDS then table.remove(arrivals,i) end end
         pair()
     end
     for _,o in ipairs(db.orders) do
@@ -332,6 +336,10 @@ function M.inventory(list)
             if not u.returned then
                 local found
                 for _,r in ipairs(list) do if matches(u,r) then found=r break end end
+                if seenInMailbox then
+                    if found then seenInMailbox[u]=true
+                    elseif seenInMailbox[u]==true then seenInMailbox[u]=GetTime() end
+                end
                 u.missing=not found or nil
                 if not found then
                     bindings[u]=nil
@@ -467,11 +475,17 @@ local function sentTo(recipient)
         if outgoing and outgoing.order~=o then outgoing=nil end
         return
     end
-    local eligible={}
+    local eligible,now={},GetTime()
     for _,u in ipairs(o.units) do
-        if u.picked and not u.returned then eligible[u]=true end
+        -- Bag removal can precede the composer event, or follow send success.
+        -- Keep evidence for as long as that attachment stays in the draft.
+        local seen=seenInMailbox[u]
+        if u.picked and not u.returned and seen and
+            (seen==true or (attachedAt[kind(u)] or now)-seen<=SEND_SECONDS) then
+            eligible[u]=true
+        end
     end
-    outgoing={order=o,counts=counts(boxes),eligible=eligible,at=GetTime()}
+    outgoing={order=o,counts=counts(boxes),eligible=eligible,at=now}
 end
 local function preSend()
     outgoing=nil
@@ -487,7 +501,7 @@ end
 settleSend=function()
     local sent=confirmed
     if not sent then return end
-    if GetTime()-sent.at>5 or not indexof(db.orders,sent.order) then confirmed=nil return end
+    if GetTime()-sent.at>SEND_SECONDS or not indexof(db.orders,sent.order) then confirmed=nil return end
     local changed=false
     for _,u in ipairs(sent.order.units) do
         local k=kind(u)
@@ -502,11 +516,19 @@ settleSend=function()
     confirmed=nil
 end
 A.register("MAIL_SEND_INFO_UPDATE",function()
-    if mailOpen then staged=draft() end
+    if not mailOpen then return end
+    staged=draft()
+    local times={}
+    for _,box in ipairs(staged) do
+        local k=kind(box)
+        times[k]=attachedAt[k] or GetTime()
+    end
+    attachedAt=times
 end)
+local function clearDraft() outgoing,staged,attachedAt=nil,nil,{} end
 A.register("MAIL_SEND_SUCCESS",function()
     local sent=outgoing
-    outgoing,staged=nil,nil
+    clearDraft()
     if not sent or GetTime()-sent.at>60 then return end
     sent.at=GetTime()
     confirmed=sent
@@ -520,10 +542,11 @@ A.register("MAIL_SEND_SUCCESS",function()
         end
     end
 end)
-local function failed() outgoing=nil staged=nil end
-A.register("MAIL_FAILED",failed)
-A.register("MAIL_SEND_FAILED",failed)
+A.register("MAIL_FAILED",clearDraft)
+A.register("MAIL_SEND_FAILED",clearDraft)
 A.register("MAIL_SHOW",function()
+    clearDraft()
+    seenInMailbox={}
     A.bags()
     watchComposer()
     mailOpen=true arrivals={} departures={} letters={}
@@ -533,6 +556,7 @@ A.register("MAIL_INBOX_UPDATE",function()
     if mailOpen then refreshInbox() A.bags() end
 end)
 A.register("MAIL_CLOSED",function()
+    seenInMailbox,attachedAt=nil,nil
     mailOpen=nil letters={} arrivals={} staged=nil
     A.bags()
 end)
