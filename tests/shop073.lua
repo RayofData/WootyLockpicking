@@ -1,5 +1,5 @@
 -- Replays the shop, invite, dismissal and report paths from the 0.7.3 update.
-return function(A,eq,fire,advance,frames,invites,units,trade,pick,finish)
+return function(A,eq,fire,advance,frames,invites,units,trade,pick,finish,tick)
     local H=A.history
     local function click(b,which) b.scripts.OnClick(b,which or "LeftButton") end
     local function has(s,part) return s:find(part,1,true)~=nil end
@@ -99,21 +99,24 @@ return function(A,eq,fire,advance,frames,invites,units,trade,pick,finish)
     function tip:AddDoubleLine(k,v) self.channels[#self.channels+1]=k self.channels[k]=v end
     function tip:Show() self.visible=true end
     function tip:Hide() self.visible=false end
+    function tip:IsShown() return self.visible end
     local oldTip=GameTooltip
     GameTooltip=tip
     local ad=A.bar.ad
     ad.scripts.OnEnter(ad)
     eq(#tip.channels,2,"only used channels, one timer each")
-    eq(tip.channels.SAY,"1s ago","blocked repeat does not reset cooldown")
-    eq(tip.channels.General,"1m 06s ago","independent channel timers")
-    eq(tip.lines[1],"Shop open for 1m 06s","opening clock not reset by second ad")
+    eq(tip.channels["Say:"],"1 sec","blocked repeat does not reset cooldown")
+    eq(tip.channels["General:"],"1 min 6 sec","independent channel timers")
+    eq(tip.lines[1],nil,"no shop clock on AD")
+    eq(H.opening.since,first,"opening clock not reset by second ad")
     advance(1)
-    ad.scripts.OnUpdate(ad)
-    eq(tip.channels.SAY,"2s ago","live hover timer")
+    tick()
+    eq(tip.channels["Say:"],"2 sec","live hover timer")
     ad.scripts.OnLeave(ad)
     eq(ad.scripts.OnUpdate,nil,"timer stops off hover")
     local toggle=A.bar.switch
     toggle.scripts.OnEnter(toggle)
+    eq(tip.lines[1],"Shop open for 1m 07s","shop clock stays on shop button")
     eq(tip.lines[2],"Open today   1m 07s","today includes unclocked seconds")
     toggle.scripts.OnLeave(toggle)
     go("Elwynn Forest")

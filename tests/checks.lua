@@ -50,9 +50,11 @@ function methods:SetSize(w,h) self.w=w self.h=h end
 function methods:EnableKeyboard() end
 function methods:SetEnabled(v) self.enabled=v end
 function methods:IsEnabled() return self.enabled end
+function methods:SetMotionScriptsWhileDisabled(v) self.motionWhileDisabled=v end
 function methods:Show() self.shown=true end
 function methods:Hide() self.shown=false end
 function methods:IsShown() return self.shown end
+function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
 function methods:SetShown(v) self.shown=v end
 function methods:SetAttribute(k,v) self.attr[k]=v end
 function methods:GetAttribute(k) return self.attr[k] end
@@ -108,6 +110,15 @@ end
 local function fire(ev,...) local obj=frames[ev] if obj then obj.scripts.OnEvent(obj,ev,...) end end
 local checks=0
 local function eq(a,b,msg) assert(a==b,("%s: got %s expected %s"):format(msg,tostring(a),tostring(b))) checks=checks+1 end
+local function adTooltips()
+    assert(loadfile(tests.."ad_tooltips.lua"))()(A,eq,function(n) at=at+n end,objects,chat,tickers[1])
+end
+if arg[3]=="ad-tooltips" then
+    fire("PLAYER_LOGIN")
+    adTooltips()
+    print(checks.." total advertisement tooltip checks passed")
+    return
+end
 if arg[3]=="cleanup" then
     fire("PLAYER_LOGIN")
     assert(loadfile(tests.."cleanup.lua"))()(A,eq,fire,function(n) at=at+n end,objects,invited,units)
@@ -1107,13 +1118,14 @@ end
 assert(loadfile(tests.."analytics.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,arg[2])
 assert(loadfile(tests.."upgrade.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,arg[2])
 assert(loadfile(tests.."replies.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
-assert(loadfile(tests.."shop073.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,invited,units,trade,pick,finish)
+assert(loadfile(tests.."shop073.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,invited,units,trade,pick,finish,tickers[1])
 assert(loadfile(tests.."beta.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,units)
 assert(loadfile(tests.."worn.lua"))()(A,eq,fire,function(seconds) at=at+seconds end)
 assert(loadfile(tests.."reports081.lua"))()(A,eq,objects)
 assert(loadfile(tests.."release084.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
 assert(loadfile(tests.."market084.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
 assert(loadfile(tests.."release085.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,units,tickers)
+adTooltips()
 -- Recheck the class gate when the startup module is loaded again.
 local savedCommand=SlashCmdList.WOOTYLOCKPICKING
 UnitClass=function() return "Mage","MAGE" end

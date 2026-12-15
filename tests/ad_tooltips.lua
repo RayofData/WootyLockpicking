@@ -1,0 +1,200 @@
+-- Exercise the real send callbacks and the bar's one-second ticker.
+return function(A,eq,advance,objects,chat,tick)
+    local oldTip,oldMenu,oldChannels=GameTooltip,MenuUtil,GetChannelList
+    local tip={lines={},paints=0,shown=false}
+    function tip:SetOwner(owner) self.owner=owner end
+    function tip:GetOwner() return self.owner end
+    function tip:ClearLines() self.lines={} end
+    function tip:SetText(text) self.lines={text} self.paints=self.paints+1 end
+    function tip:AddLine(text) self.lines[#self.lines+1]=text end
+    function tip:AddDoubleLine(k,v) self:AddLine(k.." "..v) end
+    function tip:Show() self.shown=true end
+    function tip:Hide() self.shown=false end -- retain owner to catch accidental reshow
+    function tip:IsShown() return self.shown end
+    local function expect(text,why)
+        eq(tip.shown and table.concat(tip.lines,"|") or nil,text,why)
+    end
+    local function step(n) advance(n) tick() end
+    local function enter(b)
+        if b:IsEnabled() or b.motionWhileDisabled then b.scripts.OnEnter(b) end
+    end
+    local function leave(b) b.scripts.OnLeave(b) end
+    local ad=A.bar.ad
+    local function menu()
+        local entries={}
+        MenuUtil={CreateContextMenu=function(_,build)
+            build(nil,{CreateTitle=function() end,CreateButton=function(_,label,post)
+                local b=CreateFrame("Button")
+                function b:SetEnabled(fn) self.ready=fn end
+                function b:SetOnEnter(fn) self.scripts.OnEnter=fn end
+                function b:SetOnLeave(fn) self.scripts.OnLeave=fn end
+                function b:GetTooltipFrame() return tip end
+                function b:SetTooltip(fn)
+                    self:SetOnEnter(function(self) tip:SetOwner(self) fn(tip) tip:Show() end)
+                end
+                b.post=post
+                entries[label]=b
+                return b
+            end})
+        end}
+        ad.scripts.OnClick(ad)
+        return entries
+    end
+    A.setOpen(false)
+    A.rows,A.order,A.session,A.trade={},{},{},nil
+    A.init({})
+    A.showBar(true)
+    advance(31)
+    GameTooltip=tip
+    GetChannelList=function() return 2,"Trade - City",false,3,"World",false,4,"Muted",true end
+    A.setOpen(true)
+    local choices=menu()
+    local trade,world=choices["2. Trade - City"],choices["3. World"]
+    eq(choices["4. Muted"],nil,"unavailable channel stays excluded")
+    enter(world)
+    expect(nil,"unused enabled channel has no popup")
+    local send=C_ChatInfo.SendChatMessage
+    C_ChatInfo.SendChatMessage=function() return false end
+    world.post()
+    C_ChatInfo.SendChatMessage=send
+    eq(world.ready(),true,"failed send has no wait")
+    enter(ad)
+    local title="Advertisement History:|"
+    expect(title.."No ads posted since opening.","failed send leaves empty history")
+    leave(ad)
+
+    local sent=#chat
+    trade.post()
+    trade.post()
+    eq(#chat,sent+1,"cooldown guards repeated callbacks")
+    enter(trade)
+    for left=30,1,-1 do
+        eq(trade.ready(),false,"disabled while cooling down")
+        expect("Available in: "..left.." sec","only remaining wait")
+        step(1)
+    end
+    eq(trade.ready(),true,"automatically enabled at expiry")
+    expect("Last advertisement: 30 sec","switch in place at expiry")
+    step(29)
+    expect("Last advertisement: 59 sec","still hovering")
+    step(1)
+    expect("Last advertisement: 1 min 0 sec","enabled hover crosses minute")
+    enter(world)
+    expect(nil,"no stale Trade tip on unused World")
+    world.post()
+    enter(world)
+    expect("Available in: 30 sec","second channel has its own wait")
+    enter(trade)
+    expect("Last advertisement: 1 min 0 sec","switch back to eligible channel")
+    trade.post()
+    enter(ad)
+    expect(title.."Trade: 0 sec|World: 0 sec","repeat moves to top, even within one second")
+    step(1)
+    A.setOpen(false)
+    A.setOpen(true)
+    step(1)
+    expect(title.."No ads posted since opening.","opening clears live history")
+    leave(ad)
+    enter(trade)
+    expect("Available in: 28 sec","reopening preserves actual wait")
+    step(30)
+    expect(nil,"late tick after expiry has no previous-opening age")
+    enter(trade)
+    expect(nil,"previous opening never shown on reentry")
+
+    trade.post()
+    enter(ad)
+    local elapsed=0
+    for _,case in ipairs({
+        {0,"0 sec"},{15,"15 sec"},{59,"59 sec"},{60,"1 min 0 sec"},{61,"1 min 1 sec"},
+        {125,"2 min 5 sec"},{300,"5 min 0 sec"},{359,"5 min 59 sec"},{360,"6 min"},
+        {419,"6 min"},{420,"7 min"},{3600,"60 min"},{7319,"121 min"},
+    }) do
+        step(case[1]-elapsed)
+        elapsed=case[1]
+        expect(title.."Trade: "..case[2],"live AD history at "..elapsed)
+    end
+    local last=A.history.opening.last
+    local sentAt=last.at
+    last.at=time()+10
+    step(1)
+    expect(title.."Trade: 0 sec","clock skew clamps negative age")
+    for _,invalid in ipairs({false,"bad",0/0,math.huge,-1}) do
+        last.at=invalid or nil
+        step(1)
+        expect(title.."No ads posted since opening.","ignore missing or invalid timestamp")
+    end
+    tip:Hide()
+    local paints=tip.paints
+    step(1)
+    eq(tip.paints,paints,"hidden history stays stopped with same owner")
+    enter(trade)
+    expect(nil,"invalid timestamp cannot become a channel age")
+    last.at=sentAt
+    trade.post()
+    enter(trade)
+    expect("Available in: 30 sec","new wait")
+    tip:SetOwner(UIParent)
+    tip:SetText("Other tooltip")
+    step(1)
+    expect("Other tooltip","ticker respects change of owner")
+    enter(trade)
+    trade:Hide()
+    step(1)
+    expect(nil,"native row hidden stops hover")
+
+    MenuUtil=nil
+    local function button(label)
+        for _,o in ipairs(objects) do
+            if o.kind=="Button" and o.txt==label and o:IsVisible() then return o end
+        end
+        error("missing channel button "..label)
+    end
+    A.adMenu()
+    local row=button("2. Trade - City")
+    eq(row:IsEnabled(),false,"fallback row disabled")
+    enter(row)
+    expect("Available in: 28 sec","fallback hover countdown")
+    step(28)
+    eq(row:IsEnabled(),true,"fallback row re-enabled")
+    expect("Last advertisement: 30 sec","fallback hover at expiry")
+    A.adMenu()
+    paints=tip.paints
+    step(1)
+    eq(tip.paints,paints,"closing fallback stops refresh")
+    expect(nil,"closing fallback clears tooltip")
+
+    -- Force a new row on a client without disabled-button motion scripts.
+    trade.post()
+    GetChannelList=function() return 2,"Other",false,3,"World",false,5,"TRADE - City",false end
+    local create=A.UI.button
+    A.UI.button=function(...)
+        local b=create(...)
+        b.SetMotionScriptsWhileDisabled=false
+        return b
+    end
+    A.adMenu()
+    A.UI.button=create
+    enter(button("2. Other"))
+    expect(nil,"reused number does not inherit history")
+    row=button("5. TRADE - City")
+    eq(row:IsEnabled(),false,"renumbered Trade still disabled")
+    local hover
+    for _,o in ipairs(objects) do
+        if o.parent==row and o.scripts.OnEnter and o:IsVisible() then hover=o end
+    end
+    eq(hover~=nil,true,"disabled row has a hover target on older clients")
+    enter(hover)
+    expect("Available in: 30 sec","legacy disabled hover")
+    step(31)
+    eq(hover:IsVisible(),false,"enabled row can receive clicks")
+    expect("Last advertisement: 31 sec","late tick restores age without moving")
+    leave(row)
+    expect(nil,"leaving the re-enabled row clears its tip")
+    row.scripts.OnClick(row)
+    enter(ad)
+    expect(title.."TRADE: 0 sec","renamed destination updates the existing entry")
+    leave(ad)
+    A.setOpen(false)
+    GameTooltip,MenuUtil,GetChannelList=oldTip,oldMenu,oldChannels
+end

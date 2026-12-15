@@ -46,54 +46,70 @@ local function elapsed(seconds)
     if s<3600 then return ("%dm %02ds"):format(math.floor(s/60),s%60) end
     return ("%dh %02dm %02ds"):format(math.floor(s/3600),math.floor(s/60)%60,s%60)
 end
+function A.adAge(ad,now)
+    local at=ad and ad.at
+    if A.IsSecret(at) or type(at)~="number" or not (at>=0 and at<math.huge) then return end
+    local seconds=math.max(0,math.floor((now or time())-at))
+    if seconds<60 then return seconds.." sec" end
+    local minutes=math.floor(seconds/60).." min"
+    if seconds<360 then return minutes.." "..(seconds%60).." sec" end
+    return minutes
+end
 local function paintAdTooltip(tip)
     local opening=A.open and A.history.opening
-    tip:ClearLines()
-    tip:SetText("Advertisement history")
+    tip:SetText("Advertisement History:",unpack(U.COLOR.accent))
     if not opening then
         tip:AddLine("Posting an ad opens your shop.")
         return
     end
     local now=time()
-    tip:AddLine("Shop open for "..elapsed(now-opening.since))
     local list={}
-    for label,ad in pairs(opening.channels) do
-        list[#list+1]={label=label,at=ad.at,id=ad.id}
+    for _,entry in pairs(opening.channels) do
+        local age=A.adAge(entry.ad,now)
+        if age then list[#list+1]={label=entry.label,age=age,id=entry.ad.id} end
     end
     table.sort(list,function(a,b) return a.id>b.id end)
     for _,entry in ipairs(list) do
-        local age=now-entry.at
-        tip:AddDoubleLine(entry.label,elapsed(age).." ago",1,.92,.7,1,1,1)
+        tip:AddDoubleLine(entry.label..":",entry.age,1,.92,.7,1,1,1)
     end
     if #list==0 then tip:AddLine("No ads posted since opening.") end
 end
-local function liveTooltip(button,paint)
-    local last
-    local function update(self)
-        if GameTooltip:GetOwner()~=self then self:SetScript("OnUpdate",nil) return end
-        if last==time() then return end
-        last=time()
-        paint(GameTooltip)
-        GameTooltip:Show()
-    end
+-- Share the bar's one-second ticker. A native menu can supply its own tooltip.
+local live
+local function leave(owner)
+    if not live or live.owner~=owner then return end
+    local tip=live.tip
+    live=nil
+    if tip:GetOwner()==owner then tip:Hide() end
+end
+local function repaint()
+    local tip=live.tip
+    tip:ClearLines()
+    if live.paint(tip)==false then leave(live.owner) else tip:Show() end
+end
+function A.updateLiveTooltip()
+    if not live then return end
+    local owner,tip=live.owner,live.tip
+    if not owner or tip:GetOwner()~=owner or not tip:IsShown() then live=nil return end
+    if owner.IsVisible and not owner:IsVisible() then leave(owner) return end
+    repaint()
+end
+function A.showLiveTooltip(tip,paint)
+    live={owner=tip:GetOwner(),tip=tip,paint=paint}
+    repaint()
+end
+function A.bindLiveTooltip(button,paint,anchor)
     button:SetScript("OnEnter",function(self)
-        GameTooltip:SetOwner(self,"ANCHOR_TOP")
-        last=nil
-        update(self)
-        self:SetScript("OnUpdate",update)
+        GameTooltip:SetOwner(self,anchor or "ANCHOR_TOP")
+        A.showLiveTooltip(GameTooltip,paint)
     end)
-    local function leave(self)
-        self:SetScript("OnUpdate",nil)
-        if GameTooltip and GameTooltip:GetOwner()==self then GameTooltip:Hide() end
-    end
     button:SetScript("OnLeave",leave)
     button:HookScript("OnHide",leave)
 end
 
-function A.bindAdTooltip(button) liveTooltip(button,paintAdTooltip) end
+function A.bindAdTooltip(button) A.bindLiveTooltip(button,paintAdTooltip) end
 function A.bindShopTooltip(button)
-    liveTooltip(button,function(tip)
-        tip:ClearLines()
+    A.bindLiveTooltip(button,function(tip)
         tip:SetText(A.open and "Close shop" or "Open shop")
         local now=time()
         local opening=A.open and A.history.opening
