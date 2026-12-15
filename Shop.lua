@@ -742,19 +742,64 @@ function A.tick()
         end
     end
 end
-function A.source(event,channel,id)
-    if event~="CHAT_MSG_CHANNEL" then return event:gsub("^CHAT_MSG_","") end
-    local n=(channel or ""):lower():gsub("^%d+%.%s*",""):gsub("%s+%-.*$","")
-    if n=="wootylockpicking" or n=="wootyportals" then return end
-    if id==2 or id==42 or id==46 or n=="trade" then return "TRADE" end
-    if id==1 or n=="general" then return "GENERAL" end
-    if id==26 or n=="lookingforgroup" then return "LFG" end
-    if id==22 or n=="localdefense" then return "DEFENSE" end
+-- Only these English public channels are eligible for requests and AD.
+-- The local slot is a send target and can change during the session.
+local publicChannels={
+    general="GENERAL",trade="TRADE",services="SERVICES",tradelocal="TRADELOCAL",
+    ["trade (services)"]="SERVICES",["trade (local)"]="TRADELOCAL",["trade local"]="TRADELOCAL",
+    ["trade - services"]="SERVICES",["trade - local"]="TRADELOCAL",
+}
+local function unnumbered(value)
+    if not A.text(value) then return end
+    local name=value:match("^%s*(.-)%s*$"):gsub("^%d+%.%s*","")
+    if name~="" then return name end
+end
+local function category(name)
+    local lower=name:lower()
+    if publicChannels[lower] then return publicChannels[lower] end
+    local base,zone=lower:match("^(.-)%s+%-%s+(.+)$")
+    if not publicChannels[base] then return end
+    if zone=="city" or zone==(A.zone() or ""):lower() or knownCity(zone) then return publicChannels[base] end
+end
+function A.joinedChannels()
+    local joined={}
+    if not GetChannelList then return joined end
+    local list={pcall(GetChannelList)}
+    if not list[1] then return joined end
+    -- Preserve list order. A disabled or contradictory entry invalidates
+    -- the entire slot, even if another row for it looks usable.
+    local order,slots={},{}
+    for i=2,#list,3 do
+        local id,raw,disabled=list[i],list[i+1],list[i+2]
+        if not A.IsSecret(id) and type(id)=="number" and id>0 and id%1==0 then
+            if slots[id]==nil then order[#order+1]=id end
+            if A.IsSecret(raw,disabled) or disabled or (slots[id]~=nil and slots[id]~=raw) then
+                slots[id]=false
+            else slots[id]=raw or false end
+        end
+    end
+    for _,id in ipairs(order) do
+        local name=unnumbered(slots[id])
+        local key=name and category(name)
+        if key then joined[#joined+1]={id=id,name=name,key=key} end
+    end
+    return joined
+end
+local sources={WHISPER=true,BN=true}
+for _,c in ipairs(A.channels) do sources[c[1]]=true end
+function A.source(event,channel,base)
+    if event~="CHAT_MSG_CHANNEL" then
+        local src=event:gsub("^CHAT_MSG_","")
+        return sources[src] and src
+    end
+    base=unnumbered(base)
+    local name=unnumbered(channel) or base
+    if not name or (base and base~=name and not category(base)) then return end
+    return category(name)
 end
 function A.previewAdReply(message)
-    if not A.db.channels.WHISPER or not A.db.adReplies then
-        return "Enable Whispers and Advertisement Replies under Targeting."
-    end
+    if not A.db.channels.WHISPER then return "Whisper detection is off in this profile." end
+    if not A.db.adReplies then return "Turn on “Recognize whispers after my ads” under Targeting." end
     local last=A.recentAd()
     if not last then return "No ad posted in the last five minutes of this opening." end
     local ok,reason,b=A.match(message,"WHISPER")
@@ -765,7 +810,7 @@ function A.previewAdReply(message)
 end
 local activitySequence=0
 function A.hear(message,name,src,channel,guid,lineID)
-    if not A.db.channels[src] or not A.text(message) then return end
+    if not sources[src] or not A.db.channels[src] or not A.text(message) then return end
     local k=key(name)
     if not k or A.db.blocked[k] or k==key(A.identity.UnitAddress("player")) then return end
     if A.history.duplicate(lineID,time()) then return end
@@ -911,8 +956,10 @@ function A.hear(message,name,src,channel,guid,lineID)
     A.refresh()
 end
 for _,event in ipairs({"CHAT_MSG_CHANNEL","CHAT_MSG_SAY","CHAT_MSG_YELL","CHAT_MSG_WHISPER","CHAT_MSG_GUILD"}) do
-    A.register(event,function(msg,name,_,channel,_,_,id,_,base,_,lineID,guid)
-        if not A.IsSecret(channel,id,base) then A.hear(msg,name,A.source(event,base or channel,id),channel,guid,lineID) end
+    A.register(event,function(msg,name,_,channel,_,_,zoneID,slot,base,_,lineID,guid)
+        if not A.IsSecret(channel,zoneID,slot,base) then
+            A.hear(msg,name,A.source(event,channel,base),channel,guid,lineID)
+        end
     end)
 end
 A.register("GROUP_ROSTER_UPDATE",function()

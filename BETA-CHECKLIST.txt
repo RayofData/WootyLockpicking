@@ -81,9 +81,10 @@ QUICK CHECK
     10000 copper. Restore your preferred setting.
 
 7. WHISPER REPLIES AND KEYWORDS
-[ ] Outside instances, open the shop. Enable Whispers, Recognize whispers
-    after my ads and popups. Leave Extra reply phrases and Auto-invite
-    keywords empty. Post with AD. Run /wlp reply ive got a one need picked
+[ ] Outside instances, open the shop on a profile with whisper detection.
+    Enable Recognize whispers after my ads and popups. Leave Extra reply
+    phrases and Auto-invite keywords empty. Post with AD.
+    Run /wlp reply ive got a one need picked
     within five minutes. Expect one estimated box and no new card.
 [ ] Have a fresh, unblocked sender of unknown location whisper that exact
     text. Expect one card, original wording, popup, "1 box · Type unknown"
@@ -115,6 +116,12 @@ QUICK CHECK
     Check for duplicate requests and protected action messages.
 
 9. SHOP AND JOB BOARD
+[ ] In Targeting, enable Trade only for listening and TradeLocal only for
+    advertising. Check incoming requests and AD, then reverse the choices.
+    Check both grids after reopening Settings and the shop, /reload and login.
+[ ] Change channel numbers while AD is open. A stale choice should send
+    nothing. Reopen AD and check the new destinations with a helper.
+    Custom channels, Local Defense and GRS stay out of AD and requests.
 [ ] Hover AD. Check elapsed posting times without a countdown. Open the
     menu and send once. Hover the disabled channel. Watch the countdown
     at 29 seconds and reactivation at 30. Other channels stay available.

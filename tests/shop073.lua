@@ -65,6 +65,7 @@ return function(A,eq,fire,advance,frames,invites,units,trade,pick,finish,tick)
     fire("PLAYER_REGEN_ENABLED")
     eq(A.bar:IsShown(),true,"deferred show")
     local destinations={}
+    A.db.adChannels.SAY=true
     GetChannelList=function() return 1,"General - Stormwind City",false,2,"Trade - City",false end
     MenuUtil={CreateContextMenu=function(_,build)
         build(nil,{CreateTitle=function() end,CreateButton=function(_,label,fn) destinations[label]=fn end})

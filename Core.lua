@@ -16,9 +16,12 @@ A.templates = {
     {"free", "Thank a customer without a tip", "Enjoy the loot, %name%! You're welcome back anytime."},
     {"remind", "Optional tip reminder", "Hi %name%, tips are welcome if you'd like to leave one. Thanks for stopping by!"},
 }
-A.channels = {{"TRADE","Trade"},{"GENERAL","General"},{"LFG","LookingForGroup"},{"WHISPER","Whispers"},
-    {"SAY","Say"},{"YELL","Yell"},{"BN","Battle.net whispers"},{"DEFENSE","LocalDefense"},
-    {"GUILD","Guild"}}
+-- Saved key, English label and first-use default for both Targeting grids.
+A.channels = {
+    {"GENERAL","General",true}, {"TRADE","Trade",true}, {"YELL","Yell",true},
+    {"SAY","Say",false}, {"SERVICES","Services",false}, {"TRADELOCAL","TradeLocal",false},
+    {"GUILD","Guild",false},
+}
 function A.IsSecret(...)
     if not issecretvalue then return false end
     for i=1, select("#", ...) do if issecretvalue((select(i,...))) then return true end end
@@ -42,7 +45,7 @@ function A.moreRecent(j,prior)
     if x~=y then return x>y end
     return j.id>prior.id
 end
-local profileTables={"messages","enabled","route","channels","blocked","advertisers","jobs","requests","spots","skipClasses","shopSeconds","personalBoxes"}
+local profileTables={"messages","enabled","route","channels","adChannels","blocked","advertisers","jobs","requests","spots","skipClasses","shopSeconds","personalBoxes"}
 -- Check structures used during login before defaults or history updates touch
 -- the saved table. An incomplete mailbox must never look like an empty one.
 function A.profileProblem(saved)
@@ -76,12 +79,15 @@ function A.init(saved)
         if saved.enabled[t[1]]==nil then saved.enabled[t[1]]=t[1]~="remind" end
     end
     for _,c in ipairs(A.channels) do
-        if saved.channels[c[1]]==nil then saved.channels[c[1]]=c[1]~="GUILD" and c[1]~="DEFENSE" end
+        local key,default=c[1],c[3]
+        if saved.channels[key]==nil then saved.channels[key]=default end
+        if saved.adChannels[key]==nil then saved.adChannels[key]=default end
     end
+    -- Direct messages retain their own saved switches outside the channel grids.
+    if saved.channels.WHISPER==nil then saved.channels.WHISPER=true end
+    if saved.channels.BN==nil then saved.channels.BN=true end
     if saved.joinChannel then saved.leaveLegacyChannel=true end
     saved.joinChannel=nil
-    saved.channels.OTHER=nil
-    saved.channels.SERVICE=nil
     -- A pre-0.7.1 profile could be on by default. Require a fresh opt-in once.
     if not saved.singleInvitePolicy then
         saved.autoInvite=false

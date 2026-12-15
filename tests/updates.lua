@@ -4,7 +4,7 @@ return function(A,eq,fire,objects,chat,invites,mode)
         local notices=0
         local original=A.print
         A.print=function() notices=notices+1 end
-        for i,profile in ipairs({{channels="invalid"},{mail={pending={}}},
+        for i,profile in ipairs({{channels="invalid"},{adChannels="invalid"},{mail={pending={}}},
                 {jobs={{id=1,name="No key",trades={}}}}, {history={ads="invalid"}},
                 {mail={pending={},orders={{name="Test",units=false}}}}}) do
             WootyLockpickingProfile=profile
@@ -40,12 +40,14 @@ return function(A,eq,fire,objects,chat,invites,mode)
     if mode=="unknown" then seen="0.6.8" end
     if not fresh then
         WootyLockpickingProfile={tourDone=true,lastSeenVersion=seen,price=1234,
+            channels={GENERAL=false,TRADE=false,GUILD=true,SAY=true,WHISPER=false,BN=false,DEFENSE=true,GRS=true,SERVICE=true},
             messages={ad="custom ad"},minimapIcon="wooty",soundID=8959,soundChannel="Dialog",
             blocked={test=true},personalBoxes={{kind="Bag",id=16883,guid="test-box",
             name="Worn Junkbox",unlocked=1,items={},copper=0}},
             jobs={{id=4,key="test-forever",name="Test",first=time()-500,last=time()-500,
             tip=200,boxes=1,trades={{id=4,at=time()-500,tip=200,box={name="Steel Lockbox",id=4637}}}}},
             mail={orders={{name="Test",key="test-forever",tip=2,units={{name="Iron Lockbox",id=4634,guid="test-mail"}}}},pending={}}}
+        if mode=="reload" then WootyLockpickingProfile.adChannels={YELL=false,SERVICES=true} end
     end
     local combat=busy
     InCombatLockdown=function() return combat end
@@ -62,6 +64,20 @@ return function(A,eq,fire,objects,chat,invites,mode)
     eq(WootyLockpickingOptions~=nil and WootyLockpickingOptions:IsShown() or false,fresh,"tour only on fresh install")
     eq(WootyLockpickingNews~=nil,not fresh and mode~="reload","news on upgrade alone")
     if not fresh then
+        local listen,ads=A.db.channels,A.db.adChannels
+        eq(listen.GENERAL,false,"saved General off")
+        eq(listen.TRADE,false,"saved Trade off")
+        eq(listen.GUILD,true,"saved Guild on")
+        eq(listen.SAY,true,"saved Say on")
+        eq(listen.YELL,true,"missing Yell")
+        eq(listen.SERVICES,false,"retired service switch is unrelated")
+        eq(listen.SERVICE,true,"legacy field retained")
+        eq(listen.WHISPER,false,"preserve disabled whispers")
+        eq(listen.BN,false,"preserve disabled Battle.net whispers")
+        eq(ads.TRADE,true,"missing ad preference independent of listening")
+        eq(ads.GUILD,false,"no copy of enabled Guild")
+        eq(ads.YELL,mode~="reload","preserve false ad preference")
+        eq(ads.SERVICES,mode=="reload","preserve true ad preference")
         eq(A.db.messages.ad,"custom ad","keeps custom messages")
         eq(A.db.minimapIcon,"wooty","keeps icon")
         eq(A.db.price,1234,"keeps price")
