@@ -478,7 +478,7 @@ function H.interval(on,reason)
         h.active=id
     end
 end
-function H.ad(channel,variant,message)
+function H.ad(channel,variant,message,destination,label)
     if A.open then H.interval(true) end
     local h=A.db.history
     local zone=A.zone()
@@ -488,8 +488,9 @@ function H.ad(channel,variant,message)
     A.Options.RefreshMarket()
     adIndex[ad.id]=#h.ads
     if A.open and H.opening then
-        local label=channel:gsub("^%d+%.%s*",""):gsub("%s+%-.*$","")
-        H.opening.channels[label]=ad
+        -- Match the cooldown's stable destination, keeping display names out of saved ads.
+        local name=(label or channel):gsub("^%d+%.%s*",""):gsub("%s+%-.*$","")
+        H.opening.channels[destination or name]={label=name,ad=ad}
         H.opening.firstAdID=H.opening.firstAdID or ad.id
         H.opening.last=ad
     end

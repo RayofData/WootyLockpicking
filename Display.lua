@@ -87,11 +87,12 @@ local function post(kind,id,label)
     if not A.db.enabled[template] then A.print("This advert is switched off in Messages.") return end
     local line=A.expand(template)
     if A.send(line,kind,id) then
-        posted[destinationKey(kind,label)]=time()
+        local key=destinationKey(kind,label)
+        posted[key]=time()
         if not A.open then A.setOpen(true) end
         A.revealShop(false)
         local channel=kind=="CHANNEL" and (label or tostring(id)):gsub("^%d+%.%s*","") or kind
-        A.history.ad(channel,template,line)
+        A.history.ad(channel,template,line,key,label)
     end
 end
 local function destinations()
@@ -110,24 +111,48 @@ local function destinations()
     end
     return items
 end
--- The menu may stay open while a destination cools down. Refresh only
--- the tooltip still owned by its hovered row, using the bar's existing tick.
-local hovered
+-- The wait survives closing the shop, but the displayed age never does.
 local function channelTip(tip,kind,label)
     local left=remaining(kind,label)
-    hovered={tip=tip,owner=tip:GetOwner(),kind=kind,label=label}
-    tip:SetText(label)
-    local at=posted[destinationKey(kind,label)]
-    tip:AddLine(at and ("Last sent "..math.max(0,time()-at).."s ago") or "No post this session.")
-    tip:AddLine(left>0 and ("Ready in "..left.."s") or "Ready to send")
+    if left>0 then
+        tip:SetText("Available in: "..left.." sec",unpack(U.COLOR.accent))
+        return
+    end
+    local opening=A.open and A.history.opening
+    local entry=opening and opening.channels[destinationKey(kind,label)]
+    local age=entry and A.adAge(entry.ad)
+    if not age then return false end
+    tip:SetText("Last advertisement: "..age,unpack(U.COLOR.accent))
 end
-local function updateChannelTip()
-    local h=hovered
-    if not h then return end
-    if not h.owner or h.tip:GetOwner()~=h.owner or not h.tip:IsShown() then hovered=nil return end
-    h.tip:ClearLines()
-    channelTip(h.tip,h.kind,h.label)
-    h.tip:Show()
+local function bindChannelTip(option,kind,label)
+    local function paint(tip) return channelTip(tip,kind,label) end
+    -- SetTooltip can unconditionally show an empty frame after its callback.
+    if option.SetOnEnter then
+        option:SetOnEnter(function(owner)
+            local tip=option.GetTooltipFrame and option:GetTooltipFrame() or GameTooltip
+            tip:SetOwner(owner,"ANCHOR_RIGHT")
+            A.showLiveTooltip(tip,paint)
+        end)
+    elseif option.SetTooltip then
+        option:SetTooltip(function(tip) A.showLiveTooltip(tip,paint) end)
+    end
+end
+local function bindFallbackTip(b)
+    A.bindLiveTooltip(b,function(tip) return channelTip(tip,b.item[2],b.item[1]) end,"ANCHOR_RIGHT")
+    if b.SetMotionScriptsWhileDisabled then
+        b:SetMotionScriptsWhileDisabled(true)
+        return
+    end
+    -- Older buttons cannot receive mouse motion while disabled. Keep the
+    -- button as tooltip owner when the hover frame disappears at expiry.
+    local hover=CreateFrame("Frame",nil,b)
+    hover:SetAllPoints(b)
+    hover:EnableMouse(true)
+    hover:SetScript("OnEnter",function() b:GetScript("OnEnter")(b) end)
+    hover:SetScript("OnLeave",function()
+        if not b:IsEnabled() then b:GetScript("OnLeave")(b) end
+    end)
+    b.cooldownHover=hover
 end
 local function refreshAdItems()
     for _,b in ipairs(adItems) do
@@ -135,7 +160,7 @@ local function refreshAdItems()
             local label,kind=unpack(b.item)
             local left=remaining(kind,label)
             b:SetEnabled(left==0)
-            b:SetText(label)
+            if b.cooldownHover then b.cooldownHover:SetShown(left>0) end
         end
     end
 end
@@ -151,9 +176,7 @@ function A.adMenu()
                 if option and option.SetEnabled then
                     -- Blizzard_Menu polls a function predicate while open.
                     option:SetEnabled(function() return remaining(kind,label)==0 end)
-                    if option.SetTooltip then option:SetTooltip(function(tip)
-                        channelTip(tip,kind,label)
-                    end) end
+                    bindChannelTip(option,kind,label)
                 end
             end
         end)
@@ -165,8 +188,7 @@ function A.adMenu()
         local b=adItems[i]
         if not b then
             b=U.button(menu,"",4,-4-(i-1)*25,186,function(self) post(self.item[2],self.item[3],self.item[1]) menu:Hide() end)
-            if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
-            U.Tooltip(b,function(tip) channelTip(tip,b.item[2],b.item[1]) end,"ANCHOR_RIGHT")
+            bindFallbackTip(b)
             adItems[i]=b
         end
         b.item=item b:SetText(item[1]) b:Show()
@@ -590,7 +612,7 @@ function A.buildUI()
     C_Timer.NewTicker(1,function()
         if bar:IsShown() then for _,r in ipairs(rows) do rowTime(r,time()) end end
         if menu:IsShown() then refreshAdItems() end
-        updateChannelTip()
+        A.updateLiveTooltip()
     end)
     A.refresh() A.bags()
 end
