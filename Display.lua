@@ -172,7 +172,10 @@ function A.adMenu()
             root:CreateTitle("Send advert to")
             for _,item in ipairs(items) do
                 local label,kind,id=unpack(item)
-                local option=root:CreateButton(label,function() post(kind,id,label) end)
+                local option=root:CreateButton(label,function(_,input)
+                    if input and input.buttonName=="RightButton" then return end
+                    post(kind,id,label)
+                end)
                 if option and option.SetEnabled then
                     -- Blizzard_Menu polls a function predicate while open.
                     option:SetEnabled(function() return remaining(kind,label)==0 end)
@@ -187,7 +190,11 @@ function A.adMenu()
     for i,item in ipairs(items) do
         local b=adItems[i]
         if not b then
-            b=U.button(menu,"",4,-4-(i-1)*25,186,function(self) post(self.item[2],self.item[3],self.item[1]) menu:Hide() end)
+            b=U.button(menu,"",4,-4-(i-1)*25,186,function(self,which)
+                if which=="RightButton" then return end
+                post(self.item[2],self.item[3],self.item[1])
+                menu:Hide()
+            end)
             bindFallbackTip(b)
             adItems[i]=b
         end
@@ -541,7 +548,15 @@ function A.buildUI()
     A.buildMarkerControls(bar,title)
     bar.gold=U.button(bar,"",218,-4,166,function() A.Options.Toggle("stats") end)
     U.Tooltip(bar.gold,function(t) t:AddLine("Tips earned today. Click for Stats.") end)
-    adButton=U.button(bar,"AD",391,-4,54,A.adMenu)
+    adButton=U.button(bar,"AD",391,-4,54,function(_,which)
+        if which=="RightButton" then
+            menu:Hide()
+            A.Options.Toggle("messages")
+        else
+            A.adMenu()
+        end
+    end)
+    adButton:RegisterForClicks("LeftButtonUp","RightButtonUp")
     bar.ad=adButton
     -- Draw a small menu arrow instead of relying on a missing font glyph.
     for i=0,2 do

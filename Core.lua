@@ -4,6 +4,8 @@ A.order = {}
 A.events = {}
 A.session = {}
 A.templates = {
+    {"ad", "Channel advert", "Rogue opening lockboxes at %location%. Lockpicking %skill%. Tips welcome!"},
+    {"yell", "Nearby advert (Say and Yell)", "Got a locked box? Bring it to me at %location%! Lockpicking %skill%."},
     {"ask", "Ask which boxes", "Which boxes would you like opened, %name%? Link one and let me know where you are."},
     {"offer", "Offer to pick", "I can help with your %box%. Meet me at %location%."},
     {"invite", "After inviting", "Invitation sent, %name%! I'm at %location%. Put your first box in the bottom trade slot."},
@@ -13,8 +15,6 @@ A.templates = {
     {"tip", "Thank a customer who tipped", "Thank you for the %tip% tip, %name%! Good luck with your loot!"},
     {"free", "Thank a customer without a tip", "Enjoy the loot, %name%! You're welcome back anytime."},
     {"remind", "Optional tip reminder", "Hi %name%, tips are welcome if you'd like to leave one. Thanks for stopping by!"},
-    {"ad", "Channel advert", "Rogue opening lockboxes at %location%. Lockpicking %skill%. Tips welcome!"},
-    {"yell", "Nearby advert (Say and Yell)", "Got a locked box? Bring it to me at %location%! Lockpicking %skill%."},
 }
 A.channels = {{"TRADE","Trade"},{"GENERAL","General"},{"LFG","LookingForGroup"},{"WHISPER","Whispers"},
     {"SAY","Say"},{"YELL","Yell"},{"BN","Battle.net whispers"},{"DEFENSE","LocalDefense"},

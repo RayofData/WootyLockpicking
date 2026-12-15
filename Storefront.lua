@@ -55,13 +55,7 @@ function A.adAge(ad,now)
     if seconds<360 then return minutes.." "..(seconds%60).." sec" end
     return minutes
 end
-local function paintAdTooltip(tip)
-    local opening=A.open and A.history.opening
-    tip:SetText("Advertisement History:",unpack(U.COLOR.accent))
-    if not opening then
-        tip:AddLine("Posting an ad opens your shop.")
-        return
-    end
+local function addAdHistory(tip,opening)
     local now=time()
     local list={}
     for _,entry in pairs(opening.channels) do
@@ -73,6 +67,14 @@ local function paintAdTooltip(tip)
         tip:AddDoubleLine(entry.label..":",entry.age,1,.92,.7,1,1,1)
     end
     if #list==0 then tip:AddLine("No ads posted since opening.") end
+end
+local function paintAdTooltip(tip)
+    local opening=A.open and A.history.opening
+    tip:SetText("Advertisement History:",unpack(U.COLOR.accent))
+    if opening then addAdHistory(tip,opening)
+    else tip:AddLine("Posting an ad opens your shop.") end
+    tip:AddLine(" ")
+    tip:AddLine("Right Click to Update AD",unpack(U.COLOR.accent))
 end
 -- Share the bar's one-second ticker. A native menu can supply its own tooltip.
 local live
