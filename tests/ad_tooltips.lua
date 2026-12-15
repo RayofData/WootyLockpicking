@@ -14,12 +14,27 @@ return function(A,eq,advance,objects,chat,tick)
     local function expect(text,why)
         eq(tip.shown and table.concat(tip.lines,"|") or nil,text,why)
     end
+    local function expectAd(history,why)
+        expect("Advertisement History:|"..history.."| |Right Click to Update AD",why)
+    end
     local function step(n) advance(n) tick() end
     local function enter(b)
         if b:IsEnabled() or b.motionWhileDisabled then b.scripts.OnEnter(b) end
     end
     local function leave(b) b.scripts.OnLeave(b) end
     local ad=A.bar.ad
+    local function openMessages()
+        local sent,ads,last=#chat,#A.db.history.ads,A.history.opening and A.history.opening.last
+        ad.scripts.OnClick(ad,"RightButton")
+        local visible=false
+        for _,o in ipairs(objects) do
+            if o.txt=="Message placeholders" and o:IsVisible() then visible=true end
+        end
+        eq(visible,true,"AD right-click opens Messages")
+        eq(#chat,sent,"navigation sends nothing")
+        eq(#A.db.history.ads,ads,"navigation preserves saved history")
+        eq(A.history.opening and A.history.opening.last,last,"navigation preserves live history")
+    end
     local function menu()
         local entries={}
         MenuUtil={CreateContextMenu=function(_,build)
@@ -37,7 +52,7 @@ return function(A,eq,advance,objects,chat,tick)
                 return b
             end})
         end}
-        ad.scripts.OnClick(ad)
+        ad.scripts.OnClick(ad,"LeftButton")
         return entries
     end
     A.setOpen(false)
@@ -47,10 +62,24 @@ return function(A,eq,advance,objects,chat,tick)
     advance(31)
     GameTooltip=tip
     GetChannelList=function() return 2,"Trade - City",false,3,"World",false,4,"Muted",true end
+    eq(table.concat(ad.clicks or {},","),"LeftButtonUp,RightButtonUp","AD accepts both clicks")
+    WootyLockpickingOptions:Hide()
+    openMessages()
+    eq(A.open,false,"navigation leaves shop closed")
+    WootyLockpickingOptions:Hide()
+    enter(ad)
+    expectAd("Posting an ad opens your shop.","closed shop hint")
+    leave(ad)
     A.setOpen(true)
+    local sent=#chat
     local choices=menu()
     local trade,world=choices["2. Trade - City"],choices["3. World"]
+    eq(#chat,sent,"AD left-click only opens menu")
+    eq(trade.ready(),true,"navigation did not start cooldown")
     eq(choices["4. Muted"],nil,"unavailable channel stays excluded")
+    trade.post(nil,{buttonName="RightButton"})
+    eq(#chat,sent,"native channel right-click sends nothing")
+    eq(WootyLockpickingOptions:IsShown(),false,"native channel right-click ignores settings")
     enter(world)
     expect(nil,"unused enabled channel has no popup")
     local send=C_ChatInfo.SendChatMessage
@@ -59,16 +88,22 @@ return function(A,eq,advance,objects,chat,tick)
     C_ChatInfo.SendChatMessage=send
     eq(world.ready(),true,"failed send has no wait")
     enter(ad)
-    local title="Advertisement History:|"
-    expect(title.."No ads posted since opening.","failed send leaves empty history")
+    expectAd("No ads posted since opening.","failed send leaves empty history")
     leave(ad)
 
-    local sent=#chat
-    trade.post()
+    trade.post(nil,{buttonName="LeftButton"})
     trade.post()
     eq(#chat,sent+1,"cooldown guards repeated callbacks")
     enter(trade)
     for left=30,1,-1 do
+        if left==15 then
+            enter(ad)
+            expectAd("Trade: 15 sec","main hint during cooldown")
+            A.Options.Toggle("general")
+            openMessages()
+            WootyLockpickingOptions:Hide()
+            enter(trade)
+        end
         eq(trade.ready(),false,"disabled while cooling down")
         expect("Available in: "..left.." sec","only remaining wait")
         step(1)
@@ -88,12 +123,12 @@ return function(A,eq,advance,objects,chat,tick)
     expect("Last advertisement: 1 min 0 sec","switch back to eligible channel")
     trade.post()
     enter(ad)
-    expect(title.."Trade: 0 sec|World: 0 sec","repeat moves to top, even within one second")
+    expectAd("Trade: 0 sec|World: 0 sec","repeat moves to top, even within one second")
     step(1)
     A.setOpen(false)
     A.setOpen(true)
     step(1)
-    expect(title.."No ads posted since opening.","opening clears live history")
+    expectAd("No ads posted since opening.","opening clears live history")
     leave(ad)
     enter(trade)
     expect("Available in: 28 sec","reopening preserves actual wait")
@@ -112,17 +147,17 @@ return function(A,eq,advance,objects,chat,tick)
     }) do
         step(case[1]-elapsed)
         elapsed=case[1]
-        expect(title.."Trade: "..case[2],"live AD history at "..elapsed)
+        expectAd("Trade: "..case[2],"live AD history at "..elapsed)
     end
     local last=A.history.opening.last
     local sentAt=last.at
     last.at=time()+10
     step(1)
-    expect(title.."Trade: 0 sec","clock skew clamps negative age")
+    expectAd("Trade: 0 sec","clock skew clamps negative age")
     for _,invalid in ipairs({false,"bad",0/0,math.huge,-1}) do
         last.at=invalid or nil
         step(1)
-        expect(title.."No ads posted since opening.","ignore missing or invalid timestamp")
+        expectAd("No ads posted since opening.","ignore missing or invalid timestamp")
     end
     tip:Hide()
     local paints=tip.paints
@@ -158,7 +193,13 @@ return function(A,eq,advance,objects,chat,tick)
     step(28)
     eq(row:IsEnabled(),true,"fallback row re-enabled")
     expect("Last advertisement: 30 sec","fallback hover at expiry")
-    A.adMenu()
+    sent=#chat
+    row.scripts.OnClick(row,"RightButton")
+    eq(#chat,sent,"fallback channel right-click sends nothing")
+    eq(WootyLockpickingOptions:IsShown(),false,"fallback channel right-click ignores settings")
+    openMessages()
+    eq(row:IsVisible(),false,"fallback menu closes before editing")
+    WootyLockpickingOptions:Hide()
     paints=tip.paints
     step(1)
     eq(tip.paints,paints,"closing fallback stops refresh")
@@ -191,9 +232,9 @@ return function(A,eq,advance,objects,chat,tick)
     expect("Last advertisement: 31 sec","late tick restores age without moving")
     leave(row)
     expect(nil,"leaving the re-enabled row clears its tip")
-    row.scripts.OnClick(row)
+    row.scripts.OnClick(row,"LeftButton")
     enter(ad)
-    expect(title.."TRADE: 0 sec","renamed destination updates the existing entry")
+    expectAd("TRADE: 0 sec","renamed destination updates the existing entry")
     leave(ad)
     A.setOpen(false)
     GameTooltip,MenuUtil,GetChannelList=oldTip,oldMenu,oldChannels

@@ -22,6 +22,7 @@ function CreateFrame(kind,name,parent)
     return o
 end
 function methods:RegisterEvent(name) self.events[name]=true frames[name]=self end
+function methods:RegisterForClicks(...) self.clicks={...} end
 function methods:CreateFontString(...) return CreateFrame("FontString",nil,self) end
 function methods:CreateTexture(...) return CreateFrame("Texture",nil,self) end
 function methods:SetScript(k,fn) self.scripts[k]=fn end

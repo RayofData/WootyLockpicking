@@ -94,5 +94,40 @@ return function(A,eq,click,find,objects)
         edit.scripts.OnEnterPressed(edit)
         eq(A.db[k],"","clear field "..k)
     end
+    A.Options.Toggle("messages")
+    local page
+    local headings,editors={},{}
+    for _,o in ipairs(objects) do
+        if o.kind=="ScrollFrame" and o.parent==panel then page=o.child end
+        if page and o.parent and o.parent.parent==page then
+            if o.kind=="FontString" and o.point and o.point[1]=="BOTTOMLEFT" then
+                headings[#headings+1]=o.txt
+            elseif o.kind=="EditBox" and o.multi then
+                editors[#editors+1]=o
+            end
+        end
+    end
+    local keys={"ad","yell","ask","offer","invite","group","high","move","tip","free","remind"}
+    local titles={}
+    for _,v in ipairs(A.templates) do titles[v[1]]=v[2] end
+    local expected={"Where I'm standing","Starting price","Message placeholders"}
+    eq(#editors,#keys,"one editor per message")
+    for i,key in ipairs(keys) do
+        expected[#expected+1]=titles[key]
+        eq(editors[i]:GetText(),A.db.messages[key],"saved text for "..key)
+    end
+    eq(table.concat(headings,"|"),table.concat(expected,"|"),"Messages section order")
+    for i=1,2 do
+        local key,edit=keys[i],editors[i]
+        local saved=A.db.messages[key]
+        edit:SetText(key.." at %location% for %price%")
+        edit.scripts.OnTextChanged(edit,true)
+        eq(A.db.messages[key],edit:GetText(),"live edit for "..key)
+        A.Options.Toggle("general")
+        A.Options.Toggle("messages")
+        eq(edit:GetText(),key.." at %location% for %price%","reopen edited "..key)
+        edit:SetText(saved)
+        edit.scripts.OnTextChanged(edit,true)
+    end
     A.Options.Toggle("general")
 end
