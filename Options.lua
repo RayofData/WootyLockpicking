@@ -633,10 +633,16 @@ local function showExport(title, body, count)
     exportFrame.box:HighlightText()
 end
 
+local function channelChecks(page,preferences)
+    for _,v in ipairs(ns.channels) do check(page,v[2],preferences,v[1],.33) end
+end
+
 local function buildTargeting(page)
     local db=ns.db
-    heading(page,"Where to listen")
-    for _,v in ipairs(ns.channels) do check(page,v[2],db.channels,v[1],.33) end
+    heading(page,"Where to Listen")
+    channelChecks(page,db.channels)
+    heading(page,"Where to Advertise")
+    channelChecks(page,db.adChannels)
     heading(page,"Requests to hide")
     check(page,"Hide requests above my Lockpicking skill",db,"hideHigh",1,
         "Hides a request when every named box is known to require more skill than you have.",ns.refresh)
@@ -855,9 +861,9 @@ local tourSteps={
         check(page,"Show minimap button",ns.db,"minimap",1,nil,function(v) if ns.mini then ns.mini:SetShown(v) end end)
         choice(page,"Minimap button icon",{{"rogue","Pick Lock"},{"wooty","Wooty"}},ns.db,"minimapIcon",1,94,function() if ns.updateMinimap then ns.updateMinimap() end end)
     end},
-    {"Where to listen",function(page)
-        note(page,"Select the channels you want to watch for requests.")
-        for _,v in ipairs(ns.channels) do check(page,v[2],ns.db.channels,v[1],.33) end
+    {"Where to Listen",function(page)
+        note(page,"Choose which channels to check for incoming lockpicking requests. Your usual request filters still apply.")
+        channelChecks(page,ns.db.channels)
         heading(page,"New request popups and sound")
         check(page,"Show a new-request popup outside instances",ns.db,"showPopup",1)
         soundControls(page)

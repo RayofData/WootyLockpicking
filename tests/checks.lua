@@ -129,6 +129,9 @@ end
 if arg[3] and arg[3]:match("^login:") then
     local mode=arg[3]:sub(7)
     assert(loadfile(tests.."updates.lua"))()(A,eq,fire,objects,chat,invited,mode)
+    if mode=="fresh" then
+        assert(loadfile(tests.."channels.lua"))()(A,eq,fire,objects,chat,invited,function(n) at=at+n end)
+    end
     print(mode.." login checks passed ("..checks..")")
     return
 end
@@ -809,6 +812,8 @@ clickSetting("Guild")
 fire("CHAT_MSG_GUILD","LF someone to open my box","Another Buyer")
 eq(card("Another Buyer"),nil,"guild listening switches off")
 eq(A.source("CHAT_MSG_CHANNEL","MyTradeClub",0),nil,"unrelated channel ignored")
+A.db.adChannels.SAY=true
+A.db.adChannels.GUILD=true
 options={}; A.adMenu()
 local n=#chat
 options.Say(); options.Yell(); options.Guild()

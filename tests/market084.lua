@@ -29,6 +29,7 @@ return function(A,eq,fire,advance,objects,chat,invites)
         return actions
     end
     GetChannelList=function() return 2,"Trade - City",false,3,"General - Ironforge",false end
+    A.db.adChannels.SAY=true
     local choices=destinations()
     local trade=choices["2. Trade - City"]
     local n=#chat
@@ -43,10 +44,10 @@ return function(A,eq,fire,advance,objects,chat,invites)
     trade.post()
     eq(#chat,n+2,"blocked at 29 seconds")
     eq(trade.ready(),false,"button disabled at 29")
-    GetChannelList=function() return 5,"Trade - City",false,2,"GuildFriends",false end
+    GetChannelList=function() return 5,"Trade - City",false,2,"General - Ironforge",false end
     local nextMenu=destinations()
     eq(nextMenu["5. Trade - City"].ready(),false,"renumbering retains Trade cooldown")
-    eq(nextMenu["2. GuildFriends"].ready(),true,"reused ID isn't the same channel")
+    eq(nextMenu["2. General - Ironforge"].ready(),true,"reused ID isn't the same channel")
     advance(1)
     eq(trade.ready(),true,"button re-enabled at 30 seconds")
     trade.post()
@@ -128,6 +129,7 @@ return function(A,eq,fire,advance,objects,chat,invites)
     A.db.rogueVolume=35 A.db.rogueChannel="Master"
     A.db.rogueSound="local"
     post("Distant Pine","Free lockpicking in SW")
+    A.db.channels.SAY=true
     post("Mist Pine","Free lockpicking","SAY")
     eq(#sounds,0,"remote or unknown location stays quiet")
     eq(offers[3].zone,nil,"Say alone does not establish position")

@@ -61,71 +61,71 @@ end
 -- Joined-channel numbers can change whenever a player changes zones.
 -- A stable label prevents accidental resends when the same channel moves.
 local posted={}
-local function destinationKey(kind,label)
-    if kind~="CHANNEL" then return kind end
-    local channel=label:gsub("^%d+%.%s*",""):lower()
-    if channel:match("^trade%s*%-") or channel=="trade" then channel="trade" end
-    return "CHANNEL:"..channel
-end
-local function remaining(kind,label)
-    local at=posted[destinationKey(kind,label)]
+local function remaining(item)
+    local at=posted[item.destination]
     return at and math.max(0,30-(time()-at)) or 0
 end
-local function post(kind,id,label)
-    if remaining(kind,label)>0 then return end
-    if kind=="CHANNEL" and GetChannelList then
-        local list={GetChannelList()}
-        local current=false
-        for i=1,#list,3 do
-            if list[i]==id and A.text(list[i+1]) and id..". "..list[i+1]==label and list[i+2]~=true then current=true break end
-        end
-        if not current then A.print("Channels changed. Open AD again.") return end
+local function destinations()
+    local enabled=A.db.adChannels
+    local items,seen={},{}
+    local function add(label,kind)
+        items[#items+1]={label=label,kind=kind,destination=kind}
     end
+    if enabled.SAY then add("Say","SAY") end
+    if enabled.YELL then add("Yell","YELL") end
+    local grouped=IsInGroup()
+    if grouped then
+        if IsInRaid() then add("Raid","RAID") else add("Party","PARTY") end
+    end
+    if enabled.GUILD and IsInGuild and IsInGuild() then add("Guild","GUILD") end
+    for _,entry in ipairs(A.joinedChannels()) do
+        local key=entry.name:lower()
+        if enabled[entry.key] and not seen[key] then
+            seen[key]=true
+            items[#items+1]={label=entry.id..". "..entry.name,kind="CHANNEL",
+                id=entry.id,name=entry.name,
+                destination="CHANNEL:"..(entry.key=="TRADE" and "trade" or key)}
+        end
+    end
+    return items,#items==(grouped and 1 or 0)
+end
+-- A menu can outlive a preference, membership or slot assignment.
+local function currentDestination(item)
+    for _,now in ipairs(destinations()) do
+        if now.kind==item.kind and now.id==item.id and now.name==item.name then return true end
+    end
+end
+local function post(item)
+    local kind=item.kind
+    if remaining(item)>0 then return end
+    if not currentDestination(item) then A.print("Channels changed. Open AD again.") return end
     local template=(kind=="SAY" or kind=="YELL") and "yell" or "ad"
     if A.demo then return end
     if A.away() then A.print("Leave AFK before posting your advert.") return end
     if not A.db.enabled[template] then A.print("This advert is switched off in Messages.") return end
     local line=A.expand(template)
-    if A.send(line,kind,id) then
-        local key=destinationKey(kind,label)
-        posted[key]=time()
+    if A.send(line,kind,item.id) then
+        posted[item.destination]=time()
         if not A.open then A.setOpen(true) end
         A.revealShop(false)
-        local channel=kind=="CHANNEL" and (label or tostring(id)):gsub("^%d+%.%s*","") or kind
-        A.history.ad(channel,template,line,key,label)
+        A.history.ad(item.name or kind,template,line,item.destination,item.label)
     end
-end
-local function destinations()
-    local items={{"Say","SAY"},{"Yell","YELL"}}
-    if IsInGroup() then items[#items+1]=IsInRaid() and {"Raid","RAID"} or {"Party","PARTY"} end
-    if IsInGuild and IsInGuild() then items[#items+1]={"Guild","GUILD"} end
-    if GetChannelList then
-        local channels={GetChannelList()}
-        for i=1,#channels,3 do
-            local id,name=channels[i],A.text(channels[i+1])
-            if type(id)=="number" and id>0 and name and channels[i+2]~=true
-                and name:lower()~="wootylockpicking" and name:lower()~="wootyportals" then
-                items[#items+1]={id..". "..name,"CHANNEL",id}
-            end
-        end
-    end
-    return items
 end
 -- The wait survives closing the shop, but the displayed age never does.
-local function channelTip(tip,kind,label)
-    local left=remaining(kind,label)
+local function channelTip(tip,item)
+    local left=remaining(item)
     if left>0 then
         tip:SetText("Available in: "..left.." sec",unpack(U.COLOR.accent))
         return
     end
     local opening=A.open and A.history.opening
-    local entry=opening and opening.channels[destinationKey(kind,label)]
+    local entry=opening and opening.channels[item.destination]
     local age=entry and A.adAge(entry.ad)
     if not age then return false end
     tip:SetText("Last advertisement: "..age,unpack(U.COLOR.accent))
 end
-local function bindChannelTip(option,kind,label)
-    local function paint(tip) return channelTip(tip,kind,label) end
+local function bindChannelTip(option,item)
+    local function paint(tip) return channelTip(tip,item) end
     -- SetTooltip can unconditionally show an empty frame after its callback.
     if option.SetOnEnter then
         option:SetOnEnter(function(owner)
@@ -138,7 +138,7 @@ local function bindChannelTip(option,kind,label)
     end
 end
 local function bindFallbackTip(b)
-    A.bindLiveTooltip(b,function(tip) return channelTip(tip,b.item[2],b.item[1]) end,"ANCHOR_RIGHT")
+    A.bindLiveTooltip(b,function(tip) return channelTip(tip,b.item) end,"ANCHOR_RIGHT")
     if b.SetMotionScriptsWhileDisabled then
         b:SetMotionScriptsWhileDisabled(true)
         return
@@ -157,29 +157,30 @@ end
 local function refreshAdItems()
     for _,b in ipairs(adItems) do
         if b:IsShown() then
-            local label,kind=unpack(b.item)
-            local left=remaining(kind,label)
+            local left=remaining(b.item)
             b:SetEnabled(left==0)
             if b.cooldownHover then b.cooldownHover:SetShown(left>0) end
         end
     end
 end
+local emptyText="No advertisement channels selected"
+local emptyLabel
 function A.adMenu()
     if not bar or A.demo then return end
-    local items=destinations()
+    local items,empty=destinations()
     if MenuUtil and MenuUtil.CreateContextMenu then
         MenuUtil.CreateContextMenu(adButton,function(_,root)
-            root:CreateTitle("Send advert to")
+            root:CreateTitle("Send Advert To")
+            if empty then root:CreateTitle(emptyText) end
             for _,item in ipairs(items) do
-                local label,kind,id=unpack(item)
-                local option=root:CreateButton(label,function(_,input)
+                local option=root:CreateButton(item.label,function(_,input)
                     if input and input.buttonName=="RightButton" then return end
-                    post(kind,id,label)
+                    post(item)
                 end)
                 if option and option.SetEnabled then
                     -- Blizzard_Menu polls a function predicate while open.
-                    option:SetEnabled(function() return remaining(kind,label)==0 end)
-                    bindChannelTip(option,kind,label)
+                    option:SetEnabled(function() return remaining(item)==0 end)
+                    bindChannelTip(option,item)
                 end
             end
         end)
@@ -187,20 +188,35 @@ function A.adMenu()
     end
     if menu:IsShown() then menu:Hide() return end
     for _,b in ipairs(adItems) do b:Hide() end
+    if not emptyLabel then
+        emptyLabel=U.Label(menu,"GameFontHighlightSmall")
+        emptyLabel:SetPoint("TOPLEFT",8,-9)
+        emptyLabel:SetText(emptyText)
+    end
+    emptyLabel:SetShown(empty)
+    local offset=empty and 25 or 0
+    local width=empty and math.max(194,emptyLabel:GetStringWidth()+16) or 194
+    for _,item in ipairs(items) do
+        width=math.max(width,U.Measure(U.CustomerFont("GameFontHighlight"),item.label)+24)
+    end
+    menu:SetWidth(width)
     for i,item in ipairs(items) do
         local b=adItems[i]
         if not b then
-            b=U.button(menu,"",4,-4-(i-1)*25,186,function(self,which)
+            b=U.button(menu,"",4,-4,186,function(self,which)
                 if which=="RightButton" then return end
-                post(self.item[2],self.item[3],self.item[1])
+                post(self.item)
                 menu:Hide()
             end)
             bindFallbackTip(b)
             adItems[i]=b
         end
-        b.item=item b:SetText(item[1]) b:Show()
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT",4,-4-offset-(i-1)*25)
+        b:SetWidth(width-8)
+        b.item=item b:SetText(item.label) b:Show()
     end
-    menu:SetHeight(8+#items*25) menu:Show()
+    menu:SetHeight(8+offset+#items*25) menu:Show()
     refreshAdItems()
 end
 local function bagLock(bag,slot)

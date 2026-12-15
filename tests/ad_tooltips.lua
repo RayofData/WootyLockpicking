@@ -58,10 +58,12 @@ return function(A,eq,advance,objects,chat,tick)
     A.setOpen(false)
     A.rows,A.order,A.session,A.trade={},{},{},nil
     A.init({})
+    A.db.adChannels.SAY=true
+    A.db.adChannels.SERVICES=true
     A.showBar(true)
     advance(31)
     GameTooltip=tip
-    GetChannelList=function() return 2,"Trade - City",false,3,"World",false,4,"Muted",true end
+    GetChannelList=function() return 2,"Trade - City",false,3,"General",false,4,"Services",true end
     eq(table.concat(ad.clicks or {},","),"LeftButtonUp,RightButtonUp","AD accepts both clicks")
     WootyLockpickingOptions:Hide()
     openMessages()
@@ -73,20 +75,20 @@ return function(A,eq,advance,objects,chat,tick)
     A.setOpen(true)
     local sent=#chat
     local choices=menu()
-    local trade,world=choices["2. Trade - City"],choices["3. World"]
+    local trade,general=choices["2. Trade - City"],choices["3. General"]
     eq(#chat,sent,"AD left-click only opens menu")
     eq(trade.ready(),true,"navigation did not start cooldown")
-    eq(choices["4. Muted"],nil,"unavailable channel stays excluded")
+    eq(choices["4. Services"],nil,"unavailable channel stays excluded")
     trade.post(nil,{buttonName="RightButton"})
     eq(#chat,sent,"native channel right-click sends nothing")
     eq(WootyLockpickingOptions:IsShown(),false,"native channel right-click ignores settings")
-    enter(world)
+    enter(general)
     expect(nil,"unused enabled channel has no popup")
     local send=C_ChatInfo.SendChatMessage
     C_ChatInfo.SendChatMessage=function() return false end
-    world.post()
+    general.post()
     C_ChatInfo.SendChatMessage=send
-    eq(world.ready(),true,"failed send has no wait")
+    eq(general.ready(),true,"failed send has no wait")
     enter(ad)
     expectAd("No ads posted since opening.","failed send leaves empty history")
     leave(ad)
@@ -114,16 +116,16 @@ return function(A,eq,advance,objects,chat,tick)
     expect("Last advertisement: 59 sec","still hovering")
     step(1)
     expect("Last advertisement: 1 min 0 sec","enabled hover crosses minute")
-    enter(world)
-    expect(nil,"no stale Trade tip on unused World")
-    world.post()
-    enter(world)
+    enter(general)
+    expect(nil,"no stale Trade tip on unused General")
+    general.post()
+    enter(general)
     expect("Available in: 30 sec","second channel has its own wait")
     enter(trade)
     expect("Last advertisement: 1 min 0 sec","switch back to eligible channel")
     trade.post()
     enter(ad)
-    expectAd("Trade: 0 sec|World: 0 sec","repeat moves to top, even within one second")
+    expectAd("Trade: 0 sec|General: 0 sec","repeat moves to top, even within one second")
     step(1)
     A.setOpen(false)
     A.setOpen(true)
@@ -207,7 +209,7 @@ return function(A,eq,advance,objects,chat,tick)
 
     -- Force a new row on a client without disabled-button motion scripts.
     trade.post()
-    GetChannelList=function() return 2,"Other",false,3,"World",false,5,"TRADE - City",false end
+    GetChannelList=function() return 2,"Services",false,3,"General",false,5,"TRADE - City",false end
     local create=A.UI.button
     A.UI.button=function(...)
         local b=create(...)
@@ -216,7 +218,7 @@ return function(A,eq,advance,objects,chat,tick)
     end
     A.adMenu()
     A.UI.button=create
-    enter(button("2. Other"))
+    enter(button("2. Services"))
     expect(nil,"reused number does not inherit history")
     row=button("5. TRADE - City")
     eq(row:IsEnabled(),false,"renumbered Trade still disabled")

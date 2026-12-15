@@ -273,7 +273,13 @@ RUN A JOB
    Use Older and Newer to change jobs. Previous and Next page through box types.
 
 FINDING CUSTOMERS
-In Targeting, select the channels you want to hear. Guild is opt-in.
+In Targeting, Where to Listen controls incoming request detection. Where to
+Advertise separately controls the available channels in the AD menu. Both
+start with General, Trade and Yell enabled. Say, Services, TradeLocal and
+Guild are opt-in.
+Reopen AD after changing channels. If a destination changes while the menu
+is open, choose it again from the refreshed menu.
+
 The built-in terms are listed under each field. In "LF lockpicking", lockpicking
 identifies the service and LF signals that the speaker wants to buy it.
 Both request filters start enabled. One hides a request when every
