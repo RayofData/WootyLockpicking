@@ -4,9 +4,6 @@ local closed, panel, action, scanner
 local function secretNumber(v)
     return not A.IsSecret(v) and type(v)=="number" and v or nil
 end
-local function spell()
-    return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(1804)) or (GetSpellInfo and GetSpellInfo(1804)) or "Pick Lock"
-end
 local function itemAt(side,i)
     local info=side=="other" and GetTradeTargetItemInfo or GetTradePlayerItemInfo
     local link=side=="other" and GetTradeTargetItemLink or GetTradePlayerItemLink
@@ -88,7 +85,7 @@ local function snapshot(t,slotChanged)
     t.serviceItem=n~=nil or l~=nil
     local b=A.box(n,l)
     local identity=b and (l or b.name)
-    local enchanted=enchant and enchant:lower()==spell():lower()
+    local enchanted=enchant and enchant:lower()==A.pickLockName():lower()
     local locked,required
     if b then locked,required=lockTooltip() b.need=required or b.need end
     if identity~=t.item or (slotChanged==7 and t.picked and not enchanted and locked~=false and not t.pendingSlotUpdate) then
@@ -136,7 +133,7 @@ local function showPanel()
     end
     local rankText=b and (A.colorNeed(b.need)..(b.need or "?").." required|r   /   ") or ""
     panel.detail:SetText(rankText.."Your Lockpicking   "..(rank or "?"))
-    local tipOnly=not t.serviceItem and not t.goods and t.money>0 and t.key and A.activeJob(t.key,time())
+    local tipOnly=not t.serviceItem and A.tradeTip(t)>0 and t.key and A.activeJob(t.key,time())
     local ready=t.box and t.picked or tipOnly
     local canPick=t.box and not t.picked and not (rank and b.need and rank<b.need)
     local state=t.frozen and "Both accepted" or t.box and (t.picked and "Picked" or "Ready to pick") or t.wrong and "Wrong slot" or tipOnly and "Follow-up tip" or "Waiting"
@@ -146,7 +143,7 @@ local function showPanel()
     action:SetAttribute("type1",ready and "click" or canPick and "macro" or nil)
     action:SetAttribute("clickbutton1",ready and TradeFrameTradeButton or nil)
     local target=TradeRecipientItem7ItemButton and "/click TradeRecipientItem7ItemButton" or "/run ClickTargetTradeButton(7)"
-    action:SetAttribute("macrotext1",canPick and ("/cast "..spell().."\n"..target) or nil)
+    action:SetAttribute("macrotext1",canPick and ("/cast "..A.pickLockName().."\n"..target) or nil)
     action:SetEnabled(not t.frozen and not not (canPick or (ready and TradeFrameTradeButton)))
     action.caption:SetText(ready and "Complete trade" or "Unlock box")
 end
@@ -179,8 +176,8 @@ for _,event in ipairs({"TRADE_MONEY_CHANGED","TRADE_PLAYER_ITEM_CHANGED","TRADE_
 end
 A.register("UNIT_SPELLCAST_SUCCEEDED",function(unit,_,id)
     local t=A.trade
-    local pickSpell=id==1804 or type(id)=="number" and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)==spell()
-    if unit=="player" and pickSpell and t and t.armed and t.armed==t.item and not t.closed then
+    if not t or t.closed or not t.armed or t.armed~=t.item or A.IsSecret(unit,id) or unit~="player" then return end
+    if id==1804 or type(id)=="number" and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)==A.pickLockName() then
         t.picked=true
         t.pendingSlotUpdate=true
         t.armed=nil

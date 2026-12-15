@@ -149,6 +149,20 @@ QUICK CHECK
     class color, level, timestamp and area. Try an offline player, repeated
     clicks, a manual /who and a reload. Check for wrong-name results.
 
+11. FOLLOW-UP AND TIMING CHECKS
+[ ] Check the WootyWoot website text and copy link in General and tour step
+    10. Look for wrapping or clipped text at your usual UI scale.
+[ ] While waiting for a city, disable the original channel or send a blocked
+    phrase containing a city. Neither should cause an automatic invitation.
+    Check that a later ad or a new shop opening cannot extend an old reply.
+[ ] Click Invite with an unknown location. Have the customer whisper their
+    city before /who finishes. Check for one attempt, even after a decline.
+[ ] Keep Market visible while a request arrives, an invitation times out
+    and a false positive is removed. Check the counts after each update.
+[ ] With test items, check delayed bag updates at the mailbox. Return a
+    personal copy of a missing order's box type to the same helper. Verify
+    the missing order stays open. Then check a real return after a long draft.
+
 For a bug report, include the version, step, expected and actual counts,
 other mail or loot addons, and any Lua error. For mail, include whether
 you sent a new letter or replied. Redact player names and private messages.

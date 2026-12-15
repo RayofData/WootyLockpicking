@@ -1,6 +1,6 @@
 local A={}
 local tests=arg[0]:gsub("\\","/"):match("^(.*[/])") or "./"
-local base=arg[1] or (tests.."../WootyLockpicking/")
+local base=arg[1] or (tests.."../")
 unpack=table.unpack or unpack
 tinsert=table.insert
 local at=os.time({year=2026,month=12,day=10,hour=12})
@@ -108,6 +108,12 @@ end
 local function fire(ev,...) local obj=frames[ev] if obj then obj.scripts.OnEvent(obj,ev,...) end end
 local checks=0
 local function eq(a,b,msg) assert(a==b,("%s: got %s expected %s"):format(msg,tostring(a),tostring(b))) checks=checks+1 end
+if arg[3]=="cleanup" then
+    fire("PLAYER_LOGIN")
+    assert(loadfile(tests.."cleanup.lua"))()(A,eq,fire,function(n) at=at+n end,objects,invited,units)
+    print(checks.." total cleanup checks passed")
+    return
+end
 if arg[3] and arg[3]:match("^login:") then
     local mode=arg[3]:sub(7)
     assert(loadfile(tests.."updates.lua"))()(A,eq,fire,objects,chat,invited,mode)
@@ -311,6 +317,22 @@ trade("Elin") pick() copper=100 target[3]={"Linen Cloth","item:2589"} fire("TRAD
 eq(A.db.jobs[id].tip,200,"mixed goods excluded from gold") eq(A.db.jobs[id].boxes,2,"mixed trade still counts the picked box")
 trade("Elin") target[7]={"Sword","item:111"} copper=100 fire("TRADE_TARGET_ITEM_CHANGED",7) finish(false)
 eq(A.db.jobs[id].tip,200,"non-box service excluded")
+trade("Elin")
+copper=1 fire("TRADE_MONEY_CHANGED")
+eq(cast.attr.clickbutton1,TradeFrameTradeButton,"incoming money-only tip ready")
+out=50000 fire("TRADE_MONEY_CHANGED")
+eq(cast.attr.clickbutton1,nil,"outgoing money disarms the tip action")
+eq(cast.enabled,false,"exchange cannot be accepted as a follow-up tip")
+eq(WootyLockpickingTrade.state.txt:find("Follow-up tip",1,true),nil,"no misleading tip label")
+finish(false)
+eq(A.db.jobs[id].tip,200,"exchange stays out of the ledger")
+do
+    local oldSpell,calls=C_Spell,0
+    C_Spell={GetSpellName=function() calls=calls+1 return "Other" end}
+    for i=1,100 do fire("UNIT_SPELLCAST_SUCCEEDED","party1","unrelated",1234) end
+    eq(calls,0,"unrelated party casts need no spell lookups")
+    C_Spell=oldSpell
+end
 trade("Elin") target[7]=steel fire("TRADE_TARGET_ITEM_CHANGED",7)
 cast.scripts.PreClick(cast)
 fire("UNIT_SPELLCAST_INTERRUPTED","player","failed",1804)
@@ -926,7 +948,7 @@ eq(walk.source,"Walk-up","walk-up has an independent job")
 eq(#A.db.requests,nRequests,"walk-up does not inflate chat demand")
 eq(contains("sales","Lamp Lighters"),true,"walk-up guild, class and race")
 eq(contains("sales","PRIEST,Dwarf"),true,"walk-up trade CSV")
--- Activity search filters all stored jobs by a case-insensitive customer name.
+-- Activity search filters the 25 most recent distinct customers by name.
 A.Options.Toggle("activity")
 local searchBox
 for _,o in ipairs(objects) do
@@ -1092,8 +1114,7 @@ assert(loadfile(tests.."reports081.lua"))()(A,eq,objects)
 assert(loadfile(tests.."release084.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
 assert(loadfile(tests.."market084.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
 assert(loadfile(tests.."release085.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,units,tickers)
--- A non-rogue never receives the client interface or slash command on startup
--- (tested by resetting and loading Start.lua in its own namespace).
+-- Recheck the class gate when the startup module is loaded again.
 local savedCommand=SlashCmdList.WOOTYLOCKPICKING
 UnitClass=function() return "Mage","MAGE" end
 SlashCmdList.WOOTYLOCKPICKING=nil

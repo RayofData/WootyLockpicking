@@ -196,13 +196,8 @@ local function check(page, title, tbl, key, fraction, hint, onChange)
     fill:SetPoint("BOTTOMRIGHT", -3, 3)
     fill:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 1)
 
-    local icon = frame:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(16, 16)
-    icon:SetPoint("TOPLEFT", 22, -2)
-    icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    icon:Hide()
-
     local label = text(frame, "GameFontHighlight")
+    label:SetTextColor(1, 1, 1)
     label:SetPoint("TOPLEFT", 22, -3)
     label:SetWidth(width - 24)
     label:SetWordWrap(true)
@@ -220,16 +215,10 @@ local function check(page, title, tbl, key, fraction, hint, onChange)
         height = 24 + wrappedHeight(hintText)
     end
 
-    local disabled = false
     local function update()
         fill:SetShown(tbl[key] and true or false)
-        local shade = disabled and 0.45 or 1
-        label:SetTextColor(shade, shade, shade)
     end
     frame:SetScript("OnClick", function()
-        if disabled then
-            return
-        end
         tbl[key] = not tbl[key]
         update()
         if onChange then
@@ -237,36 +226,19 @@ local function check(page, title, tbl, key, fraction, hint, onChange)
         end
     end)
     frame:SetScript("OnEnter", function()
-        if not disabled then
-            box:SetBackdropBorderColor(C.accent[1], C.accent[2], C.accent[3], 1)
-        end
+        box:SetBackdropBorderColor(C.accent[1], C.accent[2], C.accent[3], 1)
     end)
     frame:SetScript("OnLeave", function()
         box:SetBackdropBorderColor(unpack(C.edge))
     end)
 
-    function frame.SetDisabled(_, value)
-        disabled = value and true or false
-        update()
-    end
-    frame.refreshCheck=update
-    local hasIcon = false
-    function frame.SetIcon(_, texture)
-        hasIcon = true
-        icon:SetTexture(texture)
-        icon:Show()
-        label:SetPoint("TOPLEFT", 44, -3)
-        label:SetWidth(width - 46)
-    end
-
     frame.measure = function(width)
-        local inset = hasIcon and 44 or 22
-        label:SetWidth(width - inset - 2)
+        label:SetWidth(width - 24)
         local h = math.max(20, wrappedHeight(label) + 6)
         if hintText then
             hintText:ClearAllPoints()
             hintText:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -5)
-            hintText:SetWidth(width - inset - 2)
+            hintText:SetWidth(width - 24)
             h = h + 5 + wrappedHeight(hintText)
         end
         return h
@@ -397,7 +369,6 @@ local function messageField(page, key)
     box:SetScript("OnTextChanged", function(self, userInput)
         if userInput then
             ns.db.messages[key] = (self:GetText():gsub("[\r\n]+", " "))
-            reflow(page)
         end
     end)
     frame:SetScript("OnMouseDown", function()
@@ -511,14 +482,12 @@ local function markerChoices(page)
         radio:SetPoint("LEFT")
         controls[value]=radio
         local label=text(cell,"GameFontHighlightSmall")
-        label:SetPoint("LEFT",value==0 and 23 or 45,0)
+        label:SetPoint("LEFT",45,0)
         label:SetText(name)
-        if value>0 then
-            local icon=cell:CreateTexture(nil,"ARTWORK")
-            icon:SetSize(18,18)
-            icon:SetPoint("LEFT",22,0)
-            icon:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_"..value)
-        end
+        local icon=cell:CreateTexture(nil,"ARTWORK")
+        icon:SetSize(18,18)
+        icon:SetPoint("LEFT",22,0)
+        icon:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_"..value)
         local function selectMarker()
             ns.db.raidMark=value
             paint()
@@ -770,7 +739,8 @@ local discord="https://discord.gg/kUDCVyyY2u"
 local youtube="https://www.youtube.com/@itswootywoot"
 local website="https://wootywoot.com/addons"
 local function links(page)
-    note(page,"Share feedback on the WootyWoot Discord, watch guides on YouTube or browse WootyWoot addons. Select a link and press Ctrl+C to copy it.",true)
+    note(page,"Share feedback on the WootyWoot Discord or watch guides on YouTube.\n"
+        .."Find more WootyWoot WoW Forever Addons at "..website.."\nSelect a link and press Ctrl+C to copy it.",true)
     button(page,"Discord",112,function() showExport("Discord",discord) end)
     button(page,"YouTube",112,function() showExport("YouTube",youtube) end)
     button(page,"WootyWoot addons",158,function() showExport("WootyWoot addons",website) end)
@@ -1048,7 +1018,7 @@ local sections={
     {"boxes","My Boxes",ns.personalReport,"Lockboxes, junkboxes, footlockers and fishing chests. Unlocking and opening count separately."},
     {"pockets","Pickpocketing",ns.pocketReport,"Only collected loot from Pick Pocket counts. Vendor values exclude items whose prices are unknown."},
 }
-local dirtyMarket
+local dirtyMarket,marketTimeout
 function Options.RefreshMarket()
     if currentTab=="stats" and window and window:IsShown() and pages.stats and pages.stats.section=="market" then
         dirtyMarket=true
@@ -1058,7 +1028,7 @@ function Options.MarketTick()
     if currentTab~="stats" or not window or not window:IsShown() then return end
     local page=pages.stats
     if not page or page.section~="market" then return end
-    if dirtyMarket then page.refreshResults() end
+    if dirtyMarket or (marketTimeout and time()>=marketTimeout) then page.refreshResults() end
 end
 local function stats(page)
     local tabs,selected={},sections[1]
@@ -1100,7 +1070,9 @@ local function stats(page)
         dirtyMarket=nil
         local offers=ns.marketOffers()
         market.paint(offers)
-        return ns.marketReport(offers)
+        local report
+        report,marketTimeout=ns.marketReport(offers)
+        return report
     end
     page.summary=textPage(page,summary,
         {{"Refresh",88,function() Options.Select("stats",true) end}})
@@ -1187,16 +1159,16 @@ local function guideRow(parent)
     local level=text(row,"GameFontHighlightSmall",unpack(C.dim))
     level:SetWordWrap(false)
     local skill,count=guideColumns(row)
-    row.paint=function(data)
+    row.paint=function(data,rank)
         row.data=data
         name:SetText(data.name)
         level:SetText(data.levels and ((data.fishing and "Zone Lv " or "Source Lv ")..data.levels) or "")
         local required=data.skill
         if type(required)=="number" then
-            skill:SetText(ns.colorNeed(required)..required.."|r")
+            skill:SetText(ns.colorNeed(required,rank)..required.."|r")
         elseif type(required)=="string" and required:match("^%d+–%d+$") then
             local low,high=required:match("^(%d+)–(%d+)$")
-            skill:SetText(ns.colorNeed(tonumber(low))..low.."|r–"..ns.colorNeed(tonumber(high))..high.."|r")
+            skill:SetText(ns.colorNeed(tonumber(low),rank)..low.."|r–"..ns.colorNeed(tonumber(high),rank)..high.."|r")
         else
             skill:SetText(required or "–")
         end
@@ -1292,7 +1264,7 @@ local function boxes(page)
             end
             local row=rows[i] or guideRow(grid)
             rows[i]=row
-            row.paint(entry)
+            row.paint(entry,rank)
             row:Show()
             layout[#layout+1]=row
         end
@@ -1558,7 +1530,6 @@ ns.register("UI_SCALE_CHANGED",fontsChanged)
 ns.register("DISPLAY_SIZE_CHANGED",fontsChanged)
 
 -- Shows a tab, building it the first time and refreshing its values every time.
--- A page whose stale() says its layout is out of date is built again.
 -- keepScroll: stay where the page was scrolled to (a change made on the page itself).
 function Options.Select(name, keepScroll)
     if not window then
@@ -1571,7 +1542,7 @@ function Options.Select(name, keepScroll)
     currentTab = name
 
     for _, tab in ipairs(TABS) do
-        local key, _, build, rebuild = tab[1], tab[2], tab[3], tab[4]
+        local key,build = tab[1],tab[3]
         local nav = navButtons[key]
         local selected = key == name
         nav.stripe:SetShown(selected)
@@ -1580,11 +1551,6 @@ function Options.Select(name, keepScroll)
 
         if selected then
             local page=pages[key]
-            if page and (rebuild or (page.stale and page.stale())) then
-                page.frame:Hide()
-                page.frame:SetParent(nil)
-                page=nil
-            end
             local fresh=not page
             if fresh then page=newPage() pages[key]=page end
             -- Attach before measuring. The old order measured one tab with

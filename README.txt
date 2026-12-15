@@ -507,17 +507,15 @@ Review names and chat text before sharing a report.
 No CSV is uploaded or sent to other people.
 
 SOURCE CREDITS
-Independent adaptation. Wooty Portals 2.1.0 by Wooty provided MIT-licensed UI
-widgets, settings layout, message editor, export dialog and name handling.
-The Wooty woot! sound is bundled from the same distribution.
-Wooty Portals 2.2.1 supplied the community links, video button artwork and
-a reference for the setup tour. See LICENSE-Wooty.txt for the MIT notice.
+The UI widgets, settings layout, message editor, export dialog and name
+handling were adapted from Wooty's MIT-licensed work. Wooty also provided
+the Wooty woot! sound, community links, video button artwork and a reference
+for the setup tour. See LICENSE-Wooty.txt for the copyright and MIT notice.
 The yellow W lock was supplied for this project by its author. The purple
 website icon comes from WootyWoot at https://wootywoot.com/icon.svg
 https://wootywoot.com/addons
 https://www.youtube.com/@itswootywoot
 https://discord.gg/kUDCVyyY2u
-https://www.curseforge.com/wow/addons/wooty-portals
 The rogue workflow was independently implemented using Deadbolt 1.0.4 and
 Enchanting4Ever 0.34.1 as behavior references. Box requirements were checked
 against the following WoW Forever lockpicking references.

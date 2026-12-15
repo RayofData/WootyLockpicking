@@ -1,4 +1,4 @@
--- Widgets adapted from Wooty Portals 2.1.0. See LICENSE-Wooty.txt.
+-- Widgets adapted from Wooty's work. See LICENSE-Wooty.txt.
 local ADDON, ns = ...
 local UI = {}
 ns.UI = UI

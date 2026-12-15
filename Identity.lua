@@ -1,4 +1,4 @@
--- Name and realm handling adapted from Wooty Portals.
+-- Name and realm handling adapted from Wooty's work. See LICENSE-Wooty.txt.
 local _, ns = ...
 local T = {}
 ns.identity = T

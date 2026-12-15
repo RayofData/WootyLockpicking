@@ -22,15 +22,6 @@ for _,box in ipairs(A.footlockers) do
     footNameByText[box.name:lower()]=box.name
     for _,id in ipairs(box.ids) do footNameByID[id]=box.name end
 end
-local itemNameByID,itemNameByText={},{}
-for _,box in ipairs(A.catalog) do
-    itemNameByID[box[1]]=box[3]
-    itemNameByText[box[3]:lower()]=box[3]
-end
-
-A.objectSkill={[179486]=70,[179487]=70,[179491]=150,[179498]=250}
-A.guideLevels=levels
-A.fishingSkills=fishing
 -- Additional documented zone bands for the same item. The first pair for each
 -- type is the representative value displayed in the compact guide and catalog.
 A.additionalWaters={
@@ -47,7 +38,7 @@ function A.containerLabel(kind,id,name)
     if A.excludedContainer(name) then return end
     id=tonumber(id)
     if kind=="World" then return footNameByID[id] or (name and footNameByText[name:lower()]) or name end
-    if kind=="Bag" then return itemNameByID[id] or (name and itemNameByText[name:lower()]) or name end
+    if kind=="Bag" then return A.catalogName(id,name) or name end
 end
 
 -- Limit personal collection to the requested box families. Older unrelated
@@ -57,7 +48,7 @@ function A.personalLabel(kind,id,name)
     if not label then return end
     local s=label:lower()
     if s:find("footlocker",1,true) or s:find("junkbox",1,true) or s:find("lockbox",1,true)
-        or fishing[tonumber(id)] or itemNameByText[s] then return label end
+        or fishing[tonumber(id)] or A.catalogName(nil,s) then return label end
 end
 
 -- Older records can have receipts but lack a time. Never turn a pick alone

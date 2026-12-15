@@ -47,20 +47,26 @@ local function quantity(s)
     if suffixes[tail] or short[tail] then return n end
 end
 A.replyHelp="Examples: “I got 5”, “I have two”, “3 here”, “inv”, “where are you?”, “still available?” and “how much?”"
-function A.recentAd()
-    local opening=A.open and A.history.opening
-    local ad=opening and opening.last
+function A.recentAd(id)
+    local ad=A.open and A.history.openingAd(id)
     if ad then
         local age=time()-ad.at
         if age>=0 and age<=300 then return ad end
     end
 end
+-- Return the ignore decision even without a recent ad. Keyword invites and
+-- location follow-ups must use the same punctuation and phrase rules.
 function A.matchAdReply(message,src,normal,reason,city)
-    if not A.db.adReplies or (src~="WHISPER" and src~="BN") then return end
-    if not A.recentAd() then return end
+    if src~="WHISPER" and src~="BN" then return end
+    local text
+    if A.db.adReplyIgnore~="" then
+        text=normalize(message)
+        if listed(text,A.db.adReplyIgnore) then return nil,nil,true end
+    end
+    if not A.db.adReplies or not A.recentAd() then return end
     if not normal and reason~="no lockpicking request" and reason~="no buyer wording" then return end
-    local text=normalize(message)
-    if text=="" or listed(text,A.db.adReplyIgnore) then return end
+    text=text or normalize(message)
+    if text=="" then return end
     -- Strip a recognized location suffix for matching only. Shop.lua still
     -- checks the original message and the player's actual zone before inviting.
     local s=clean(text)

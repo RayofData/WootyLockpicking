@@ -85,7 +85,7 @@ local function post(kind,id,label)
     if A.demo then return end
     if A.away() then A.print("Leave AFK before posting your advert.") return end
     if not A.db.enabled[template] then A.print("This advert is switched off in Messages.") return end
-    local line=A.expand(template,nil,kind)
+    local line=A.expand(template)
     if A.send(line,kind,id) then
         posted[destinationKey(kind,label)]=time()
         if not A.open then A.setOpen(true) end
@@ -246,8 +246,7 @@ function A.bags()
     bagButton:SetEnabled(box~=nil or bagButton.reviewMail)
     local macro
     if box then
-        local cast=(C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(1804)) or (GetSpellInfo and GetSpellInfo(1804)) or "Pick Lock"
-        macro=(pick and ("/cast "..cast.."\n") or "").."/use "..box.bag.." "..box.slot
+        macro=(pick and ("/cast "..A.pickLockName().."\n") or "").."/use "..box.bag.." "..box.slot
     end
     bagButton:SetAttribute("type1",box and "macro" or nil)
     bagButton:SetAttribute("macrotext1",macro)
@@ -289,7 +288,8 @@ local function rowWidget()
     r.offer=U.button(r,"Whisper",0,0,94,function()
         local d=r.data
         if not d or d.demo then return end
-        local high=d.box and d.box.need and A.skill() and d.box.need>A.skill()
+        local rank=A.skill()
+        local high=d.box and d.box.need and rank and d.box.need>rank
         if d.whispered then
             local tell=(ChatFrameUtil and ChatFrameUtil.SendTell) or ChatFrame_SendTell
             if tell then tell(d.name) else A.print("Whisper "..d.name.." using /w.") end
@@ -341,7 +341,7 @@ local function rowTime(r,now)
     r.inv:SetEnabled(not d.demo and not status)
     r:SetBackdropColor(unpack(d.replied and now-d.replied<30 and U.COLOR.replied or U.COLOR.panel))
 end
-local function paintRow(r,d,top)
+local function paintRow(r,d,top,rank,roster)
     r.data=d
     r:ClearAllPoints() r:SetPoint("TOPLEFT",bar,"TOPLEFT",6,-top)
     r.who:SetText(("%s    |cffeed49eLv %s|r    %s"):format(d.name,d.level or "?",d.zone or "Location unknown"))
@@ -351,7 +351,7 @@ local function paintRow(r,d,top)
     r.icon:SetTexture(texture or UNKNOWN_ICON)
     local state=A.trade and d.key==A.trade.key and "In trade" or d.status or d.source
     if d.adReply then state="Ad reply  ·  "..state end
-    local boxText=b and (A.colorNeed(b.need)..b.name.."  ·  "..(b.need or "?").." skill|r") or A.estimateLabel(d.quantity)
+    local boxText=b and (A.colorNeed(b.need,rank)..b.name.."  ·  "..(b.need or "?").." skill|r") or A.estimateLabel(d.quantity)
     if d.listedBoxes and #d.listedBoxes>1 then boxText=boxText.."  +"..(#d.listedBoxes-1) end
     r.info:SetText(boxText.."    |cffdcc69c"..state.."|r")
     r.original:SetHeight(0)
@@ -383,7 +383,7 @@ local function paintRow(r,d,top)
     end
     local scale=r.target.GetEffectiveScale and r.target:GetEffectiveScale() or A.db.scale
     r.targetEdge:SetWidth(math.max(1,1/math.max(0.1,scale)))
-    local unit=not d.demo and A.inGroup(d.key)
+    local unit=not d.demo and A.inGroup(d.key,roster)
     r.partyLabel=unit and (IsInRaid() and "In Raid" or "In Party")
     r.target:SetAttribute("useOnKeyDown",false)
     r.trading=isTarget(d)
@@ -467,8 +467,11 @@ local function paintToast()
     toast.queue:ClearAllPoints()
     toast.queue:SetPoint("TOPLEFT",row.box and 8 or 99,-57)
 end
-function A.refresh()
-    A.updateFilters()
+function A.refresh(roster)
+    -- Settings checkboxes also use refresh as their boolean change callback.
+    if type(roster)~="table" then roster=nil end
+    local rank,cap=A.skill()
+    A.updateFilters(rank)
     if toast and toast:IsShown() then
         if A.open and A.rows[toast.row.key]==toast.row and not toast.row.filtered then paintToast() else toast:Hide() end
     end
@@ -481,7 +484,6 @@ function A.refresh()
     bar.switch:SetEnabled(not A.demo)
     bar.switch:SetBackdropColor(unpack(A.open and U.COLOR.open or U.COLOR.panel))
     bar.gold:SetText("Tips Today: |cfff1d58b"..A.money(A.dayGold).."|r")
-    local rank,cap=A.skill()
     bar.skill:SetText("Lockpicking  |cfff1d58b"..(rank or "?")..(cap and ("/"..cap) or "").."|r")
     local display=A.demo or visibleRows()
     bar.queue:SetText(((collapsed or not A.open) and "Show Jobs (" or "Hide Jobs (")..#display..")")
@@ -494,7 +496,7 @@ function A.refresh()
     local top=65
     for i,r in ipairs(rows) do
         local data=i<=count and display[offset+i]
-        if data then top=top+paintRow(r,data,top)+3 else r.data=nil r:Hide() end
+        if data then top=top+paintRow(r,data,top,rank,roster)+3 else r.data=nil r:Hide() end
     end
     local pages=count>0 and total>#rows
     bar.prev:SetShown(pages) bar.next:SetShown(pages)

@@ -38,10 +38,15 @@ end
 bus:SetScript("OnEvent",function(_,event,...)
     if event=="PLAYER_LOGIN" then
         if initialized or select(2,UnitClass("player"))~="ROGUE" then return end
-        initialized=true
         -- The previous saved variable is retained for rollback only. Never
         -- import it or reset an existing beta profile on login or /reload.
-        WootyLockpickingProfile=WootyLockpickingProfile or {}
+        if WootyLockpickingProfile==nil then WootyLockpickingProfile={} end
+        local problem=A.profileProblem(WootyLockpickingProfile)
+        if problem then
+            A.print("Invalid saved data in "..problem..". Addon disabled. Your profile was left unchanged.")
+            return
+        end
+        initialized=true
         A.init(WootyLockpickingProfile)
         A.open=false
         A.installAdvertFilters()

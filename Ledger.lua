@@ -27,6 +27,10 @@ function A.jobBoxGroups(trades)
     end
     return groups
 end
+function A.tradeTip(t)
+    if t.goods or (t.outgoing or 0)~=0 then return 0 end
+    return t.money or 0
+end
 -- Called once for a server-confirmed trade. A copper-only follow-up can extend
 -- an existing visit. Other goods and outgoing money are never classified as tips.
 function A.record(t,at)
@@ -35,7 +39,7 @@ function A.record(t,at)
     if t.box and A.excludedContainer(t.box.name) then return end
     local job=A.activeJob(t.key,at)
     local box=t.picked and t.box or nil
-    local tip=(not t.goods and (t.outgoing or 0)==0) and (t.money or 0) or 0
+    local tip=A.tradeTip(t)
     if not box and (not job or tip<=0 or t.serviceItem) then return end
     if not job then
         job={id=A.history.id("job"),key=t.key,name=t.name,first=at,last=at,boxes=0,tip=0,trades={},source=t.source or "Walk-up"}
@@ -73,21 +77,26 @@ function A.clockShop()
     add(day(now),now-split)
 end
 A.register("PLAYER_LOGOUT",function() if A.open then A.clockShop() end end)
+local function period(title)
+    return {title=title,gold=0,boxes=0,jobs=0}
+end
+-- Trades from a single job can span a day, week or login boundary.
+local function addTrade(p,job,trade)
+    if p.last~=job then p.jobs=p.jobs+1 p.last=job end
+    p.gold=p.gold+trade.tip
+    if trade.box then p.boxes=p.boxes+1 end
+end
 function A.totals(when,now)
-    local gold,boxes,jobs=0,0,0
-    local current=day(now)
+    local p=period()
+    local current=when=="today" and day(now)
     for _,j in ipairs(A.db.jobs) do
-        local include=false
         for _,t in ipairs(j.trades) do
             if when=="all" or when=="today" and day(t.at)==current or when=="week" and t.at>=now-7*86400 or when=="session" and A.session[t] then
-                include=true
-                gold=gold+t.tip
-                boxes=boxes+(t.box and 1 or 0)
+                addTrade(p,j,t)
             end
         end
-        if include then jobs=jobs+1 end
     end
-    return gold,boxes,jobs
+    return p.gold,p.boxes,p.jobs
 end
 local function top(map)
     local best,score
@@ -115,10 +124,9 @@ end
 
 function A.report(separateCustomer)
     local lines={}
-    for _,p in ipairs({{"today","Today"},{"session","This session"},{"week","Last 7 days"},{"all","All time"}}) do
-        local gold,boxes,jobs=A.totals(p[1],time())
-        lines[#lines+1]=("%s   |cfff1d58b%s|r   %d jobs   %d boxes"):format(p[2],A.money(gold),jobs,boxes)
-    end
+    local now=time()
+    local current,cutoff=day(now),now-7*86400
+    local today,session,week,lifetime=period("Today"),period("This session"),period("Last 7 days"),period("All time")
     local customers,days={},{}
     local paid,all,shopGold=0,0,0
     for _,j in ipairs(A.db.jobs) do
@@ -130,9 +138,16 @@ function A.report(separateCustomer)
         customers[k]=row
         for _,t in ipairs(j.trades) do
             local d=day(t.at)
+            if d==current then addTrade(today,j,t) end
+            if A.session[t] then addTrade(session,j,t) end
+            if t.at>=cutoff then addTrade(week,j,t) end
+            addTrade(lifetime,j,t)
             days[d]=(days[d] or 0)+t.tip
             if t.shopOpen then shopGold=shopGold+t.tip end
         end
+    end
+    for _,p in ipairs({today,session,week,lifetime}) do
+        lines[#lines+1]=("%s   |cfff1d58b%s|r   %d jobs   %d boxes"):format(p.title,A.money(p.gold),p.jobs,p.boxes)
     end
     local openSeconds=0
     for _,s in pairs(A.db.shopSeconds) do openSeconds=openSeconds+s end
@@ -171,6 +186,7 @@ function A.marketReport(offers)
     local invited,converted,closed,high,overlap=0,0,0,0,0
     local accepted,unaccepted,missed=0,0,0
     local now=time()
+    local nextTimeout
     for _,r in ipairs(A.db.requests) do
         local zone=r.zone or "Unknown"
         cities[zone]=(cities[zone] or 0)+1
@@ -193,6 +209,10 @@ function A.marketReport(offers)
             local status=A.history.inviteStatus(r,now)
             if status=="accepted" then accepted=accepted+1 end
             if status=="not_accepted" then unaccepted=unaccepted+1 end
+            if status=="pending" then
+                local deadline=r.invitedAt+A.history.inviteSeconds
+                if not nextTimeout or deadline<nextTimeout then nextTimeout=deadline end
+            end
         end
         if A.history.outcome(r)=="missed" then missed=missed+1 end
         if r.job then converted=converted+1 end
@@ -216,7 +236,7 @@ function A.marketReport(offers)
     lines[#lines+1]="Tips from ad responses   "..A.money(earned)
     lines[#lines+1]="\nOther lockpicking ads   "..#h.competition.."     Advertisers   "..seen
     if seen>0 then lines[#lines+1]="Top channel   "..offers.channel end
-    return table.concat(lines,"\n")
+    return table.concat(lines,"\n"),nextTimeout
 end
 function A.csvRow(values)
     local out={}

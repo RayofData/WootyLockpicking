@@ -5,12 +5,28 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+# Pin the order as well as the names so positional importers keep working.
+HEADERS = {
+    "sales": "sold_utc,customer,customer_level,class,race,guild,location,boxes,box_types,"
+             "tip_copper,source,ad_sent_utc,ad_channel,rogue,rogue_level,lockpicking,ad_candidates,mail_status",
+    "shop": "opened_utc,closed_utc,status,zone,meeting_spot,open_seconds,requests,ads,"
+            "jobs_started,boxes,tip_copper,gold_per_hour",
+    "advertisements": "sent_utc,channel,zone,lockpicking,message",
+    "requests": "requested_utc,channel,shop_open,location,boxes,skill_needed,filter,outcome,invite_status,message",
+    "competition": "seen_utc,advertiser,channel,location,price,message",
+    "personal_loot": "container,source,unlocked_utc,opened_utc,opened,location,coin_copper,"
+                     "item,quantity,rarity,unit_sell_copper,stack_sell_copper",
+    "pickpocketing": "picks,picked_utc,enemy,enemy_level,zone,coin_copper,item,quantity,rarity,"
+                     "unit_sell_copper,stack_sell_copper",
+}
+
 root = Path(sys.argv[1])
 tables = {}
 db = sqlite3.connect(":memory:")
 for path in sorted(root.glob("*.csv")):
     with path.open(encoding="utf-8", newline="") as f:
         header, *rows = csv.reader(f, strict=True)
+    assert header == HEADERS[path.stem].split(","), (path.stem, header)
     assert len(header) == len(set(header))
     assert all(len(row) == len(header) for row in rows), path
     tables[path.stem] = [dict(zip(header, row)) for row in rows]
@@ -22,9 +38,7 @@ for path in sorted(root.glob("*.csv")):
             if key.endswith("_utc") and value:
                 datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
 
-expected = {"sales", "requests", "shop", "competition", "advertisements",
-            "personal_loot", "pickpocketing"}
-assert set(tables) == expected, set(tables)
+assert set(tables) == set(HEADERS), set(tables)
 for name, records in tables.items():
     assert records, name
     assert len(records[0]) <= (18 if name=="sales" else 17)
