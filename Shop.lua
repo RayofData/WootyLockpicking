@@ -197,20 +197,53 @@ function A.installAdvertFilters()
         pcall(add,event,filterAdvert)
     end
 end
+-- Only the city named in the offer belongs in history. A fresh lookup
+-- takes precedence for the alert, and a public channel never implies a city.
+local function advertLocation(message,seen)
+    local zone=namedCity(message)
+    local current=seen and time()-seen.at<=300 and seen.zone
+    local detected=current or zone
+    local here=A.zone()
+    return zone,here,detected and here and cityID(detected)==cityID(here)
+end
 local function competition(message,name,src)
     if src=="WHISPER" or src=="BN" then return end
-    local muted=A.db.advertisers[key(name)]
+    local k=key(name)
+    local muted=A.db.advertisers[k]
     if not isOffer(message,name,muted) then return end
-    -- A public channel is not evidence of the advertiser's actual city.
-    local zone=namedCity(message)
+    local zone,_,isLocal=advertLocation(message,sightings[k])
     local text=plainChat(message)
     local rows=A.db.history.competition
     rows[#rows+1]={at=time(),name=name,channel=src,message=text,zone=zone,price=advertisedPrice(text)}
-    local seen=sightings and sightings[key(name)]
-    local current=seen and time()-seen.at<=300 and seen.zone
-    if not muted then A.rogueAlert((current or zone) and cityID(current or zone)==cityID(A.zone())) end
+    if not muted then A.rogueAlert(isLocal) end
     if A.Options then A.Options.RefreshMarket() end
     return true
+end
+
+-- This sender cannot be a player name. Use the same parser and alert gates
+-- without entering A.hear's duplicate tracking, history or customer paths.
+function A.testAdvert(message)
+    local sender="[WLP Test]"
+    local function report(text) A.print(sender.." "..text) end
+    if not A.text(message) then
+        report("Usage /wlp ad test <message>  ·  Try /wlp ad test Rogue LFW lockpicking in SW")
+        return
+    end
+    local offer=isOffer(message,sender)
+    local zone,here,isLocal=advertLocation(message)
+    local location=isLocal and "Local" or (isLocal==false and "Remote" or "Unknown")
+    local mode=A.db.rogueSound
+    local targeting=mode=="all" and "All Rogues" or (mode=="local" and "Local Only" or "Off")
+    report(plainChat(message))
+    report("Detected zone "..(zone or "Unknown").."  ·  Your zone "..(here or "Unknown").."  ·  "..location)
+    report("Targeting "..targeting.."  ·  Sound channel "..A.db.rogueChannel)
+    if not offer then
+        report('Suppressed (no lockpicking offer detected). Try adding "lockpicking" to the offer.')
+    elseif not A.db.channels.TRADE then
+        report("Suppressed (Trade listening disabled)")
+    else
+        report(A.rogueAlert(isLocal,false,true))
+    end
 end
 local function knownCity(zone)
     local id=cityID(zone)

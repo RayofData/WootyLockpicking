@@ -15,9 +15,13 @@ local function command(s)
     elseif cmd=="tour" then A.Options.Toggle("tour")
     elseif cmd=="demo" then A.toggleDemo()
     elseif cmd=="mail" then A.mail.show(true)
-    elseif cmd=="help" then A.print("/wlp tour, news, versions, demo, mail, open, close, bar, ad, last, targeting, messages, boxes, stats, activity, general")
+    elseif cmd=="help" then
+        A.print("/wlp tour, news, versions, demo, mail, open, close, bar, ad, last, targeting, messages, boxes, stats, activity, general")
+        A.print("/wlp ad test <message>   Test a Trade offer locally")
     elseif cmd=="bar" then A.showBar(true)
-    elseif cmd=="ad" then A.adMenu()
+    elseif cmd=="ad" then
+        local action,message=arg:match("^(%S*)%s*(.*)$")
+        if action:lower()=="test" then A.testAdvert(message) else A.adMenu() end
     elseif cmd=="last" then A.showLastJob()
     elseif cmd=="stats" or cmd=="activity" or cmd=="messages" or cmd=="boxes" or cmd=="general" or cmd=="targeting" then A.Options.Toggle(cmd)
     elseif cmd=="block" or cmd=="unblock" then

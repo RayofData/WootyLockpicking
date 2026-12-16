@@ -327,8 +327,19 @@ outside instances, All Rogues alerts you to other rogues' offers. Local Only
 uses a recent lookup or a city mentioned in the offer. An ad's channel alone
 does not place the seller. At most one alert sounds every five seconds.
 Every detected offer still counts. Selecting Local Only, All Rogues or
-an advert sound channel plays a preview. Selecting Off is silent. The
-advert follows the selected game channel volume. Muted ads stay silent.
+an advert sound channel plays a preview. Selecting Off is silent.
+Previews and local alerts use the normal channel volume. With All Rogues,
+other zones and unknown locations use about half volume. If the client
+rejects quiet playback, the addon tries normal volume. Muted ads stay silent.
+
+Use /wlp ad test <message> to check a Trade offer locally. Open the shop,
+enable Trade under Where to Listen and choose a Stealth alert mode.
+Try /wlp ad test Rogue LFW lockpicking in SW and change SW to IF or Org.
+Omit the location to test an unknown zone. The parser checks your exact
+message, so "Rogue LFW" alone does not count as a lockpicking offer.
+The test prints both zones and the playback result. Client acceptance
+cannot confirm what you hear. Repeat freely. Tests never post an advert,
+record a customer or affect the five-second cooldown on real offers.
 
 PLAYER INFORMATION
 Hover over ? beside a name for available level, class, area and lookup time.
