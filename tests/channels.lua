@@ -169,15 +169,16 @@ return function(A,eq,fire,objects,chat,invited,advance)
     -- The local slot, zone channel ID and English shard number are independent.
     local offer="Opening All lockboxes Free at SW Bank Tips Welcomed!"
     local request="LF rogue to open a lockbox"
+    local question="any rogues opening boxes?"
     local offers,sounds,line=db.history.competition,{},1000
     local oldSound=PlaySound
     PlaySound=function(id) sounds[#sounds+1]=id return true end
     db.rogueSound="all"
-    local function incoming(source,player,text,full,zoneID,slot,base)
+    local function incoming(source,player,text,full,zoneID,slot,base,event)
         advance(6)
         line=line+1
         local requests,records,played=#db.requests,#offers,#sounds
-        fire("CHAT_MSG_CHANNEL",text,player,"Common",full,"","",zoneID,slot,base,7,line,"Player-1-"..line)
+        fire(event or "CHAT_MSG_CHANNEL",text,player,"Common",full,"","",zoneID,slot,base,7,line,"Player-1-"..line)
         local buyer=source and text~=offer
         local seller=source and text==offer
         eq(#offers,records+(seller and 1 or 0),player.." competition")
@@ -206,11 +207,21 @@ return function(A,eq,fire,objects,chat,invited,advance)
         listen[key],ads[key]=false,true
         incoming(nil,key.." Silent",offer,full,zoneID,slot,base)
         incoming(nil,key.." Disabled",request,full,zoneID,slot,base)
+        incoming(nil,key.." Disabled Boxes",question,full,zoneID,slot,base)
         listen[key],ads[key]=true,false
         incoming(key,key.." Seller",offer,full,zoneID,slot,base)
         incoming(key,key.." Buyer",request,full,zoneID,slot,base)
+        incoming(key,key.." Boxes",question,full,zoneID,slot,base)
         ads[key]=true
     end
+    for _,key in ipairs({"YELL","SAY","GUILD","WHISPER"}) do
+        listen[key]=false
+        incoming(nil,key.." Disabled Boxes",question,nil,nil,nil,nil,"CHAT_MSG_"..key)
+        listen[key]=true
+        incoming(key,key.." Boxes",question,nil,nil,nil,nil,"CHAT_MSG_"..key)
+    end
+    incoming(nil,"Community Buyer",question,"9. Trade",2,9,"Trade","CHAT_MSG_COMMUNITIES_CHANNEL")
+    incoming(nil,"Community Stream",question,"9. Community:7218:5",2,9,"Community:7218:5")
     incoming("TRADE","Shard Buyer","Need a rogue to open my lockboxes","9. Trade - English 31",2,9,"Trade - English 31")
     incoming("TRADE","Short Buyer","Need Iron Lockbox in SW","3. Trade",2,3,"Trade - English 5")
     GetRealZoneText=function() return "Ironforge" end
@@ -221,6 +232,7 @@ return function(A,eq,fire,objects,chat,invited,advance)
     incoming("SERVICES","Service Buyer",request,"2. Trade (Services) - English",42,2,"Services")
     incoming("SERVICES","Base Seller",offer,nil,nil,nil,"Trade (Services) - English 12")
     incoming("TRADE","Full Buyer",request,"5. Trade - English 12")
+    incoming("TRADE","Box Question",question,"2. Trade - English 5",2,2,"Trade")
     incoming("TRADE","Trade Question","any rogues opening lockboxes?","7. Trade - English 5",2,7,"Trade")
     listen.TRADE=false
     incoming("SERVICES","Services Question","any rogue opening lockboxes?","2. Trade (Services) - City",42,2,"Trade")

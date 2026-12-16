@@ -15,7 +15,11 @@ local function inviteKeyword(message,src)
     if not A.open or src~="WHISPER" or A.db.inviteKeywords=="" then return end
     return listed(words(message),A.db.inviteKeywords)
 end
-local sellers={"wts","lfw","selling","my services","opening lockboxes","opening boxes","free lockpicking","tips welcome","tips appreciated","can open your","can pick your","lockpicking service","lockpicking services","lockpicking available","open your boxes","your lockboxes","rogue for hire","i can open","i can pick","i can unlock","i open","i pick","bring me","opening your","picking your","picking lockboxes","open boxes for tips","free box opening"}
+local directOffers={"wts","lfw","selling","my services","tips welcome","tips appreciated","can open your","can pick your",
+    "open your boxes","your lockboxes","i can open","i can pick","i can unlock","i open","i pick","bring me","opening your","picking your"}
+local sellers={"opening lockboxes","opening boxes","free lockpicking","lockpicking service","lockpicking services",
+    "lockpicking available","rogue for hire","picking lockboxes","open boxes for tips","free box opening"}
+for _,phrase in ipairs(directOffers) do sellers[#sellers+1]=phrase end
 local buyers={"lf","lf1","wtb","need","looking for","anyone","any rogue","any rogues","anybody","please","pls","plz","can you","could you","can someone","my box","my boxes","will tip","need someone","unlock my","open my","pick my"}
 local serviceRoots={"lockpick","lockbox","junkbox","lock pick","lock box"}
 local serviceWords={"unlock","unlocked"}
@@ -25,13 +29,17 @@ local function anyWord(s,list)
     for _,phrase in ipairs(list) do if has(s,phrase) then return true end end
     return false
 end
--- Only the standalone request overrides the seller phrase "opening lockboxes".
-local function askingForRogue(s)
-    return s:match("^%s*any rogues? opening lockboxes%s*$")
-end
 local function serviceMatch(s)
     for _,root in ipairs(serviceRoots) do if s:find(" "..root,1,true) then return true end end
     return anyWord(s,serviceWords) or (anyWord(s,actions) and anyWord(s,containers))
+end
+local function pickingContainer(s)
+    return (has(s,"picking") or has(s,"unlocking")) and anyWord(s,containers)
+end
+-- "Opening boxes" can describe the service a customer wants. This only
+-- resolves intent. A.match still requires a lockpicking service.
+local function askingForRogue(s)
+    return (has(s,"any rogue") or has(s,"any rogues")) and not anyWord(s,directOffers)
 end
 A.serviceHelp="Already included: words starting with "..table.concat(serviceRoots,", ").."; "
     ..table.concat(serviceWords,", ").."; "..table.concat(actions," / ").." with "..table.concat(containers," / ")
@@ -63,7 +71,8 @@ end
 function A.match(message,source)
     local s=words(message)
     if listed(s,A.db.ban) then return false,"blocked word" end
-    if not askingForRogue(s) and anyWord(s,sellers) then return false,"advert or sale" end
+    local asking=askingForRogue(s)
+    if not asking and anyWord(s,sellers) then return false,"advert or sale" end
     if has(s,"recruiting") or has(s,"lfm") or has(s,"lf1m") then return false,"group recruitment" end
     local boxes=A.chatBoxes(message)
     local b=boxes[1]
@@ -72,7 +81,8 @@ function A.match(message,source)
     local direct=source=="WHISPER" or source=="BN"
     local lpAsk=direct and has(s,"lp") and (s==" lp " or message:find("?",1,true)
         or anyWord(s,buyers) or anyWord(s,{"doing lp","lp available","still lp"}))
-    local service=b or lpAsk or serviceMatch(s) or listed(s,A.db.extra) or (need and (lpContext or has(s,"boxes") or has(s,"box")))
+    local service=b or lpAsk or serviceMatch(s) or (asking and pickingContainer(s))
+        or listed(s,A.db.extra) or (need and (lpContext or has(s,"boxes") or has(s,"box")))
     if not service then return false,"no lockpicking request" end
     if b and has(s,"wtb") and not (has(s,"open") or has(s,"opened") or has(s,"pick") or has(s,"picked") or s:find(" lockpick",1,true) or s:find(" unlock",1,true)) then
         return false,"buying an item"
@@ -167,7 +177,7 @@ local function isOffer(message,name,muted)
     local s=words(message)
     if askingForRogue(s) then return end
     local context=serviceMatch(s) or has(s,"pick lock") or has(s,"lp") or s:match(" %d+lp ")
-        or ((has(s,"picking") or has(s,"unlocking") or has(s,"bring me")) and anyWord(s,containers))
+        or pickingContainer(s) or (has(s,"bring me") and anyWord(s,containers))
     if not context or anyWord(s,{"wtb","recruiting","lfm","lf1m","will tip","looking for a rogue","need a rogue","lf rogue","lf lockpicking"}) then return end
     local offer=anyWord(s,{"lockpicking","lockpicking services","lock picking","lockpicker","pick lock","lp","lockpicking service"})
         or s:find(" lockpick",1,true) or s:find(" lock pick",1,true) or s:match(" %d+lp ")
@@ -185,7 +195,7 @@ local function isOffer(message,name,muted)
     local explicit=anyWord(s,sellers) or (offer and rank and advertisedPrice(message)~=nil) or anyWord(s,{"available","for tips","tips","tipping optional","for hire","pst","free","whisper me","tip welcome","at ah"})
     if not explicit and not (active and (has(s,"rogue") or has(s,"unlocking") or has(s,"picking boxes")))
         and not (offer and rank and has(s,"rogue")) then return end
-    if anyWord(s,{"need","lf","looking for","anyone","any rogue","can someone","my box","my boxes","could you","can you"})
+    if anyWord(s,{"need","lf","looking for","anyone","can someone","my box","my boxes","could you","can you"})
         and not anyWord(s,{"your boxes","your lockboxes","tips welcome","tips appreciated","lfw","i can open","i can pick","i can unlock","opening boxes","opening lockboxes"}) then return end
     return true
 end
