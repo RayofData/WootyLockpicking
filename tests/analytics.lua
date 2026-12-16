@@ -166,6 +166,9 @@ return function(A,eq,fire,advance,frames,chat,invites,exportDir)
     fire("CHAT_MSG_BN_WHISPER","Need 250 LP",nil,nil,nil,nil,nil,nil,nil,nil,nil,9911,"Player-1-BN",42,false)
     eq(#A.db.requests,bc+1,"closed Battle.net event")
     eq(A.db.requests[bc+1].source,"BN","Battle.net channel")
+    fire("CHAT_MSG_BN_WHISPER","any rogues opening boxes?",nil,nil,nil,nil,nil,nil,nil,nil,nil,9912,"Player-1-BN",42,false)
+    eq(#A.db.requests,bc+2,"closed Battle.net box request logged")
+    eq(A.db.requests[bc+2].source,"BN","box question keeps Battle.net source")
     eq(A.rows[A.identity.Key("Battle Friend")],nil,"no closed Battle.net popup or queue")
     C_BattleNet=bn
     local dbID=h.dataset
