@@ -116,6 +116,65 @@ return function(A,eq,fire,advance,objects,chat,invites)
     H.attribute(manual,false) H.attribute(manual,true)
     eq(manual.adID,nil,"same second send after the sale excluded")
 
+    -- /wlp test previews the buyer matcher. Public chat checks competition first.
+    reset()
+    local oldPrint,oldPlay,oldSound=A.print,PlaySound,C_Sound
+    local preview,alerts=nil,{}
+    A.print=function(text) preview=text end
+    C_Sound=nil
+    PlaySound=function(id) alerts[#alerts+1]=id return true end
+    A.db.sound,A.db.rogueSound=true,"all"
+    local competition=A.db.history.competition
+    local question="any rogues opening lockboxes?"
+    local sent,invited=#chat,#invites
+    for i,v in ipairs({
+        {question,"buyer"},
+        {"Any rogue opening lockboxes?","buyer"},
+        {"ANY ROGUES OPENING LOCKBOXES?","buyer"},
+        {"LF rogue to open a lockbox","buyer"},
+        {"Can someone open my lockboxes?","buyer"},
+        {"Opening All lockboxes Free at SW Bank Tips Welcomed!","seller"},
+        {"Opening lockboxes for tips!","seller"},
+        {"Rogue opening lockboxes at SW Bank","seller"},
+        {"Need your lockboxes opened? I can open them for tips!","seller"},
+        {"Any rogues using daggers?"},
+        {"LFM rogue for SM"},
+        {"WTS [Steel Lockbox]"},
+    }) do
+        advance(6)
+        local text,buyer,seller=v[1],v[2]=="buyer",v[2]=="seller"
+        local player="Sample "..string.char(64+i)
+        local requests,records,played,queued=#A.db.requests,#competition,#alerts,#A.order
+        preview=nil
+        SlashCmdList.WOOTYLOCKPICKING("test "..text)
+        eq(preview:find(buyer and "Match   customer request" or "Skipped",1,true),1,"preview "..text)
+        eq(#A.db.requests,requests,"preview keeps request history")
+        eq(#competition,records,"preview keeps competition history")
+        eq(#A.order,queued,"preview keeps board")
+        eq(#alerts,played,"preview is silent")
+        fire("CHAT_MSG_YELL",text,player,"Common","","","",0,0,"",7,2000+i,"Player-2-"..i)
+        eq(#competition,records+(seller and 1 or 0),"competition "..text)
+        eq(select(2,A.exportTable("competition")),#competition,"export "..text)
+        eq(#A.db.requests,requests+(buyer and 1 or 0),"requests "..text)
+        local row=A.rows[key(player)]
+        eq(row and row.source,buyer and "YELL" or nil,"board "..text)
+        eq(#alerts,played+((buyer or seller) and 1 or 0),"alerts "..text)
+        eq(alerts[played+1],buyer and A.db.soundID or seller and 3325 or nil,"sound "..text)
+    end
+    local requests,records,played=#A.db.requests,#competition,#alerts
+    A.db.blocked[key("Blocked Buyer")]=true
+    A.db.advertisers[key("Muted Buyer")]="Muted Buyer"
+    fire("CHAT_MSG_YELL",question,"Blocked Buyer")
+    fire("CHAT_MSG_YELL",question,"Muted Buyer")
+    A.db.ban="any rogues"
+    eq(select(2,A.match(question,"YELL")),"blocked word","ban before buyer wording")
+    fire("CHAT_MSG_YELL",question,"Ignored Buyer")
+    eq(#A.db.requests,requests,"blocked and ignored buyers stay out")
+    eq(#competition,records,"ignored questions are not ads")
+    eq(#alerts,played,"ignored questions are silent")
+    eq(#chat+#invites,sent+invited,"no dispatch")
+    A.print,PlaySound,C_Sound=oldPrint,oldPlay,oldSound
+
     reset()
     local sounds={}
     C_Sound={PlaySoundWithOptions=function(o) sounds[#sounds+1]=o return true end}
