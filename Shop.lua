@@ -25,6 +25,10 @@ local function anyWord(s,list)
     for _,phrase in ipairs(list) do if has(s,phrase) then return true end end
     return false
 end
+-- Only the standalone request overrides the seller phrase "opening lockboxes".
+local function askingForRogue(s)
+    return s:match("^%s*any rogues? opening lockboxes%s*$")
+end
 local function serviceMatch(s)
     for _,root in ipairs(serviceRoots) do if s:find(" "..root,1,true) then return true end end
     return anyWord(s,serviceWords) or (anyWord(s,actions) and anyWord(s,containers))
@@ -59,7 +63,7 @@ end
 function A.match(message,source)
     local s=words(message)
     if listed(s,A.db.ban) then return false,"blocked word" end
-    for _,p in ipairs(sellers) do if has(s,p) then return false,"advert or sale" end end
+    if not askingForRogue(s) and anyWord(s,sellers) then return false,"advert or sale" end
     if has(s,"recruiting") or has(s,"lfm") or has(s,"lf1m") then return false,"group recruitment" end
     local boxes=A.chatBoxes(message)
     local b=boxes[1]
@@ -161,6 +165,7 @@ local sightings={}
 local function isOffer(message,name,muted)
     if type(muted)=="table" and muted.message==plainChat(message,name) then return true end
     local s=words(message)
+    if askingForRogue(s) then return end
     local context=serviceMatch(s) or has(s,"pick lock") or has(s,"lp") or s:match(" %d+lp ")
         or ((has(s,"picking") or has(s,"unlocking") or has(s,"bring me")) and anyWord(s,containers))
     if not context or anyWord(s,{"wtb","recruiting","lfm","lf1m","will tip","looking for a rogue","need a rogue","lf rogue","lf lockpicking"}) then return end
@@ -754,11 +759,13 @@ local function unnumbered(value)
     local name=value:match("^%s*(.-)%s*$"):gsub("^%d+%.%s*","")
     if name~="" then return name end
 end
-local function category(name)
+local function category(name,incoming)
     local lower=name:lower()
     if publicChannels[lower] then return publicChannels[lower] end
     local base,zone=lower:match("^(.-)%s+%-%s+(.+)$")
     if not publicChannels[base] then return end
+    -- Forever chat can show a language and shard instead of a city.
+    if incoming and (zone=="english" or zone:match("^english %d+$")) then return publicChannels[base] end
     if zone=="city" or zone==(A.zone() or ""):lower() or knownCity(zone) then return publicChannels[base] end
 end
 function A.joinedChannels()
@@ -792,10 +799,17 @@ function A.source(event,channel,base)
         local src=event:gsub("^CHAT_MSG_","")
         return sources[src] and src
     end
+    if (channel~=nil and type(channel)~="string") or (base~=nil and type(base)~="string") then return end
     base=unnumbered(base)
     local name=unnumbered(channel) or base
-    if not name or (base and base~=name and not category(base)) then return end
-    return category(name)
+    if not name then return end
+    local src=category(name,true)
+    if base and base~=name then
+        -- Keep the specific Trade variant when the base is just "Trade".
+        if base:lower()=="trade" and (src=="SERVICES" or src=="TRADELOCAL") then return src end
+        if category(base,true)~=src then return end
+    end
+    return src
 end
 function A.previewAdReply(message)
     if not A.db.channels.WHISPER then return "Whisper detection is off in this profile." end

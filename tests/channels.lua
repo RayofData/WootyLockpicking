@@ -164,6 +164,87 @@ return function(A,eq,fire,objects,chat,invited,advance)
     receive("TradeLocal",2,"High Buyer","Need Thorium Lockbox in SW")
     eq(A.rows[A.identity.Key("Far Buyer")].filtered,"Elsewhere","city filter")
     eq(A.rows[A.identity.Key("High Buyer")].filtered,"Above skill","skill filter")
+
+    -- Replay the numbered display name and the separately supplied base name.
+    -- The local slot, zone channel ID and English shard number are independent.
+    local offer="Opening All lockboxes Free at SW Bank Tips Welcomed!"
+    local request="LF rogue to open a lockbox"
+    local offers,sounds,line=db.history.competition,{},1000
+    local oldSound=PlaySound
+    PlaySound=function(id) sounds[#sounds+1]=id return true end
+    db.rogueSound="all"
+    local function incoming(source,player,text,full,zoneID,slot,base)
+        advance(6)
+        line=line+1
+        local requests,records,played=#db.requests,#offers,#sounds
+        fire("CHAT_MSG_CHANNEL",text,player,"Common",full,"","",zoneID,slot,base,7,line,"Player-1-"..line)
+        local buyer=source and text~=offer
+        local seller=source and text==offer
+        eq(#offers,records+(seller and 1 or 0),player.." competition")
+        eq(select(2,A.exportTable("competition")),#offers,player.." competition CSV")
+        eq(#db.requests,requests+(buyer and 1 or 0),player.." requests")
+        local row=A.rows[A.identity.Key(player)]
+        eq(row and row.source,buyer and source or nil,player.." board")
+        eq(#sounds,played+(source and 1 or 0),player.." notifications")
+        if seller then
+            eq(offers[#offers].channel,source,player.." channel")
+            eq(offers[#offers].message,offer,player.." advert")
+            eq(sounds[#sounds],3325,player.." Stealth")
+        elseif buyer then
+            eq(row.request,db.requests[#db.requests],player.." request")
+            eq(WootyLockpickingRequest.row,row,player.." popup")
+            eq(sounds[#sounds],db.soundID,player.." customer sound")
+        end
+    end
+    for _,v in ipairs({
+        {"TRADE","7. Trade - English 5",2,7,"Trade"},
+        {"SERVICES","2. Trade (Services) - English 5",42,2,"Services"},
+        {"TRADELOCAL","4. Trade (Local) - Stormwind City",46,4,"TradeLocal"},
+        {"GENERAL","8. General - Stormwind City",1,8,"General"},
+    }) do
+        local key,full,zoneID,slot,base=unpack(v)
+        listen[key],ads[key]=false,true
+        incoming(nil,key.." Silent",offer,full,zoneID,slot,base)
+        incoming(nil,key.." Disabled",request,full,zoneID,slot,base)
+        listen[key],ads[key]=true,false
+        incoming(key,key.." Seller",offer,full,zoneID,slot,base)
+        incoming(key,key.." Buyer",request,full,zoneID,slot,base)
+        ads[key]=true
+    end
+    incoming("TRADE","Shard Buyer","Need a rogue to open my lockboxes","9. Trade - English 31",2,9,"Trade - English 31")
+    incoming("TRADE","Short Buyer","Need Iron Lockbox in SW","3. Trade",2,3,"Trade - English 5")
+    GetRealZoneText=function() return "Ironforge" end
+    incoming("TRADE","Remote Seller",offer,"9. Trade - English",2,9,"Trade")
+    GetRealZoneText=previousZone
+    incoming("SERVICES","Link Buyer","Need |Hitem:4634|h[Iron Lockbox]|h in SW","6. Services - English 5",42,6,"Services - English 5")
+    eq(db.requests[#db.requests].detection,"linked_item","Services keeps linked box detection")
+    incoming("SERVICES","Service Buyer",request,"2. Trade (Services) - English",42,2,"Services")
+    incoming("SERVICES","Base Seller",offer,nil,nil,nil,"Trade (Services) - English 12")
+    incoming("TRADE","Full Buyer",request,"5. Trade - English 12")
+    incoming("TRADE","Trade Question","any rogues opening lockboxes?","7. Trade - English 5",2,7,"Trade")
+    listen.TRADE=false
+    incoming("SERVICES","Services Question","any rogue opening lockboxes?","2. Trade (Services) - City",42,2,"Trade")
+    incoming("TRADELOCAL","Local Seller",offer,"4. Trade (Local) - Stormwind City",46,4,"Trade")
+    listen.TRADE=true
+    incoming(nil,"Missing Buyer",request,nil,2,2,nil)
+    incoming(nil,"Custom Buyer",request,"2. MyTradeClub",2,2,"Trade")
+    incoming(nil,"Private Buyer",request,"4. Services",42,4,"Community:7218:5")
+    incoming(nil,"Unsupported Buyer",request,"7. Trade - Chat",2,7,"Trade")
+    incoming(nil,"Suffix Buyer",request,"3. Services - English 5 Club",0,3,"Services")
+    incoming(nil,"Conflicting Buyer",request,"2. TradeLocal",46,2,"Services")
+    incoming(nil,"Invalid Buyer",request,{},2,7,"Trade")
+    incoming(nil,"Invalid Seller",offer,"7. Trade",2,7,false)
+    local secret="Trade - English 5"
+    issecretvalue=function(v) return v==secret end
+    incoming(nil,"Secret Name",offer,secret,2,7,"Trade")
+    incoming(nil,"Secret Base",request,"7. Trade",2,7,secret)
+    secret=2
+    incoming(nil,"Secret Zone",request,"7. Trade",secret,7,"Trade")
+    secret=7
+    incoming(nil,"Secret Slot",offer,"7. Trade",2,secret,"Trade")
+    issecretvalue=nil
+    PlaySound=oldSound
+    db.rogueSound="off"
     eq(#chat+#invited,0,"no automatic dispatch")
 
     GetChannelList=function() return 7,"Trade",false,7,"GRS",false end
