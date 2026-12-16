@@ -125,50 +125,96 @@ return function(A,eq,fire,advance,objects,chat,invites)
     PlaySound=function(id) alerts[#alerts+1]=id return true end
     A.db.sound,A.db.rogueSound=true,"all"
     local competition=A.db.history.competition
-    local question="any rogues opening lockboxes?"
+    local question="any rogues opening boxes?"
     local sent,invited=#chat,#invites
     for i,v in ipairs({
         {question,"buyer"},
+        {"any rogue opening boxes?","buyer"},
+        {"any rogues opening lockboxes?","buyer"},
+        {"Any rogues opening lockboxes?","buyer"},
         {"Any rogue opening lockboxes?","buyer"},
         {"ANY ROGUES OPENING LOCKBOXES?","buyer"},
+        {"ANY ROGUES OPENING BOXES?","buyer"},
+        {"any rogue opening boxes","buyer"},
+        {"Any rogues opening boxes in SW?","buyer","Elsewhere"},
+        {"Any rogue opening lockboxes in IF?","buyer"},
+        {"Are there any rogues opening boxes?","buyer"},
+        {"Any rogues opening boxes for tips?","buyer"},
+        {"Hey, any   rogues... opening   boxes at IF bank!","buyer"},
+        {"Any rogues picking lockboxes?","buyer"},
+        {"Any rogues picking boxes?","buyer"},
+        {"Any rogue unlocking boxes in IF?","buyer"},
+        {"Any rogue available to open my boxes?","buyer"},
+        {"Any rogues doing lockpicking?","buyer"},
+        {"Any rogue opening boxes like [Thorium Lockbox]?","buyer","Above skill"},
         {"LF rogue to open a lockbox","buyer"},
         {"Can someone open my lockboxes?","buyer"},
+        {"Opening boxes for tips!","seller"},
+        {"Rogue opening boxes for tips!","seller"},
         {"Opening All lockboxes Free at SW Bank Tips Welcomed!","seller"},
         {"Opening lockboxes for tips!","seller"},
         {"Rogue opening lockboxes at SW Bank","seller"},
         {"Need your lockboxes opened? I can open them for tips!","seller"},
+        {"Free lockpicking! Tips appreciated!","seller"},
+        {"Opening boxes in IF, tips welcome!","seller"},
+        {"Can't find any rogues opening boxes? I can open them for tips!","seller"},
+        {"Can't find any rogue? I pick lockboxes for tips!","seller"},
+        {"Many rogues opening boxes for tips!","seller"},
         {"Any rogues using daggers?"},
+        {"Any rogue looking for a dungeon?"},
+        {"Any rogues online?"},
+        {"Any rogue?"},
         {"LFM rogue for SM"},
         {"WTS [Steel Lockbox]"},
     }) do
         advance(6)
-        local text,buyer,seller=v[1],v[2]=="buyer",v[2]=="seller"
-        local player="Sample "..string.char(64+i)
+        local text,buyer,seller,filtered=v[1],v[2]=="buyer",v[2]=="seller",v[3]
+        local player="Sample "..string.char(65+math.floor((i-1)/26),65+(i-1)%26)
         local requests,records,played,queued=#A.db.requests,#competition,#alerts,#A.order
         preview=nil
         SlashCmdList.WOOTYLOCKPICKING("test "..text)
-        eq(preview:find(buyer and "Match   customer request" or "Skipped",1,true),1,"preview "..text)
+        local expected=buyer and "Match   customer request" or "Skipped"
+        eq(preview:sub(1,#expected),expected,"preview "..text)
         eq(#A.db.requests,requests,"preview keeps request history")
         eq(#competition,records,"preview keeps competition history")
         eq(#A.order,queued,"preview keeps board")
         eq(#alerts,played,"preview is silent")
+        eq(#chat,sent,"preview sends no chat")
+        eq(#invites,invited,"preview sends no invitations")
+        eq(#A.db.jobs,0,"preview records no sales")
         fire("CHAT_MSG_YELL",text,player,"Common","","","",0,0,"",7,2000+i,"Player-2-"..i)
         eq(#competition,records+(seller and 1 or 0),"competition "..text)
         eq(select(2,A.exportTable("competition")),#competition,"export "..text)
         eq(#A.db.requests,requests+(buyer and 1 or 0),"requests "..text)
+        eq(#A.db.jobs,0,"chat alone never completes a trade")
         local row=A.rows[key(player)]
         eq(row and row.source,buyer and "YELL" or nil,"board "..text)
-        eq(#alerts,played+((buyer or seller) and 1 or 0),"alerts "..text)
-        eq(alerts[played+1],buyer and A.db.soundID or seller and 3325 or nil,"sound "..text)
+        eq(row and row.filtered,filtered,"filter "..text)
+        if buyer then eq(A.playerInfo(player),nil,"no rogue sighting "..text) end
+        local sound=buyer and not filtered and A.db.soundID or seller and 3325 or nil
+        eq(#alerts,played+(sound and 1 or 0),"alerts "..text)
+        eq(alerts[played+1],sound,"sound "..text)
     end
-    local requests,records,played=#A.db.requests,#competition,#alerts
+    local requests,records,played,queued=#A.db.requests,#competition,#alerts,#A.order
+    A.db.sound=false
+    fire("CHAT_MSG_YELL",question,"Quiet Buyer")
+    fire("CHAT_MSG_YELL","Any rogue opening boxes in IF?","Quiet Buyer")
+    eq(#A.db.requests,requests+2,"both requests retained")
+    eq(#A.order,queued+1,"same customer keeps one card")
+    eq(A.rows[key("Quiet Buyer")].request,A.db.requests[#A.db.requests],"card uses latest request")
+    eq(#alerts,played,"customer sound disabled")
+    A.db.sound=true
+    requests=#A.db.requests
     A.db.blocked[key("Blocked Buyer")]=true
     A.db.advertisers[key("Muted Buyer")]="Muted Buyer"
-    fire("CHAT_MSG_YELL",question,"Blocked Buyer")
-    fire("CHAT_MSG_YELL",question,"Muted Buyer")
-    A.db.ban="any rogues"
-    eq(select(2,A.match(question,"YELL")),"blocked word","ban before buyer wording")
-    fire("CHAT_MSG_YELL",question,"Ignored Buyer")
+    for _,text in ipairs({question,"any rogues opening lockboxes?"}) do
+        fire("CHAT_MSG_YELL",text,"Blocked Buyer")
+        fire("CHAT_MSG_YELL",text,"Muted Buyer")
+        A.db.ban="any rogues"
+        eq(select(2,A.match(text,"YELL")),"blocked word","ban before buyer wording")
+        fire("CHAT_MSG_YELL",text,"Ignored Buyer")
+        A.db.ban=""
+    end
     eq(#A.db.requests,requests,"blocked and ignored buyers stay out")
     eq(#competition,records,"ignored questions are not ads")
     eq(#alerts,played,"ignored questions are silent")
