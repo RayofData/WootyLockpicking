@@ -26,18 +26,26 @@ function A.playAlert(choice,preview)
     if played==false and preview then A.print("This sound could not be played on this client.") end
 end
 
--- Both previews and detections use the chosen game channel at its normal volume.
-local lastAlert
-function A.rogueAlert(isLocal,preview)
-    local mode=A.db.rogueSound
-    if not preview then
-        if not A.open or (IsInInstance and IsInInstance()) then return end
-        if mode~="all" and not (mode=="local" and isLocal) then return end
-        if lastAlert and time()-lastAlert<5 then return end
-        lastAlert=time()
-    end
-    local channel=A.db.rogueChannel
+local function soundError(reason)
+    if A.text(reason) then return "API error · "..reason:gsub("|","") end
+    return "API error"
+end
+
+local function playStealth(channel,quiet)
+    local variant="Normal"
     local ok,played
+    if quiet then
+        -- Only Forever's options call gets an override. A missing result can
+        -- mean playback started, so retry only on an error or explicit refusal.
+        if C_Sound and C_Sound.PlaySoundWithOptions then
+            ok,played=pcall(C_Sound.PlaySoundWithOptions,{
+                soundKitID=3325,uiSoundSubType=channel,volumeOverride=0.5})
+            if ok and played~=false then return ok,played,"Quiet" end
+            variant=ok and "Normal (Quiet declined)" or "Normal (Quiet "..soundError(played)..")"
+        else
+            variant="Normal (Quiet unavailable)"
+        end
+    end
     if C_Sound and C_Sound.PlaySoundWithOptions then
         ok,played=pcall(C_Sound.PlaySoundWithOptions,{soundKitID=3325,uiSoundSubType=channel})
     elseif C_Sound and C_Sound.PlaySound then
@@ -45,5 +53,29 @@ function A.rogueAlert(isLocal,preview)
     elseif PlaySound then
         ok,played=pcall(PlaySound,3325,channel)
     end
+    return ok,played,variant
+end
+
+local lastAlert
+function A.rogueAlert(isLocal,preview,testing)
+    local mode=A.db.rogueSound
+    if not preview then
+        if not A.open then return "Suppressed (shop closed)" end
+        if IsInInstance and IsInInstance() then return "Suppressed (inside an instance)" end
+        if mode=="local" and not isLocal then return "Suppressed (Local Only)" end
+        if mode~="local" and mode~="all" then return "Suppressed (alerts off)" end
+        if not testing then
+            if lastAlert and time()-lastAlert<5 then return end
+            lastAlert=time()
+        end
+    end
+    local ok,played,variant=playStealth(A.db.rogueChannel,not preview and mode=="all" and not isLocal)
     if preview and (not ok or played==false) then A.print("The Stealth sound could not play on this client.") end
+    if testing then
+        if ok==nil then return variant.." · Failed (sound API unavailable)" end
+        if not ok then return variant.." · Failed ("..soundError(played)..")" end
+        if played==false then return variant.." · Failed (client declined playback)" end
+        if played==true then return variant.." · Playback accepted by client" end
+        return variant.." · Playback requested (no status returned)"
+    end
 end

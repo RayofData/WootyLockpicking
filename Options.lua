@@ -1326,13 +1326,14 @@ local function general(page)
     choice(page,"Play Stealth for other rogues",{{"off","Off"},{"local","Local Only"},{"all","All Rogues"}},ns.db,"rogueSound",1,116,
         function(v) if v~="off" then ns.rogueAlert(false,true) end end)
     choice(page,"Advert sound channel",ns.soundChannels,ns.db,"rogueChannel",1,88,function() ns.rogueAlert(false,true) end)
+    note(page,"When All Rogues is selected, rogues outside your current zone play at approximately 50% of the selected volume.",true)
     note(page,"While the shop is open outside instances, hear at most one alert every five seconds. Local Only uses a recent lookup or a city named in the offer. Channel alone never counts.",true)
     heading(page,"My raid marker")
     markerControls(page)
     heading(page,"Join the community")
     links(page)
     heading(page,"Commands")
-    note(page,"/wlp open   ·   /wlp close   ·   /wlp ad   ·   /wlp stats   ·   /wlp last\n/wlp test <chat line>   ·   /wlp block <name>   ·   /wlp unblock <name>\n/wlp mail   ·   /wlp tour   ·   /wlp help   ·   /wlp reply <whisper>")
+    note(page,"/wlp open   ·   /wlp close   ·   /wlp ad   ·   /wlp stats   ·   /wlp last\n/wlp test <chat line>   ·   /wlp block <name>   ·   /wlp unblock <name>\n/wlp mail   ·   /wlp tour   ·   /wlp help   ·   /wlp reply <whisper>\n/wlp ad test <message>   Test a Trade offer locally")
     finish(page)
 end
 local TABS={{"tour","Tour",tour},{"targeting","Targeting",buildTargeting},{"messages","Messages",buildMessages},{"boxes","Lockboxes",boxes},

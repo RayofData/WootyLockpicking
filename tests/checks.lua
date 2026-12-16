@@ -111,6 +111,15 @@ end
 local function fire(ev,...) local obj=frames[ev] if obj then obj.scripts.OnEvent(obj,ev,...) end end
 local checks=0
 local function eq(a,b,msg) assert(a==b,("%s: got %s expected %s"):format(msg,tostring(a),tostring(b))) checks=checks+1 end
+local function rogueAlerts()
+    assert(loadfile(tests.."rogue_alerts.lua"))()(A,eq,fire,function(n) at=at+n end,chat,invited)
+end
+if arg[3]=="rogue-alerts" then
+    fire("PLAYER_LOGIN")
+    rogueAlerts()
+    print(checks.." total rogue alert checks passed")
+    return
+end
 local function adTooltips()
     assert(loadfile(tests.."ad_tooltips.lua"))()(A,eq,function(n) at=at+n end,objects,chat,tickers[1])
 end
@@ -715,18 +724,24 @@ clickSetting("Gold looted")
 eq(A.db.soundID,287276,"saved Forever large coin sound")
 eq(sounds[#sounds][1],287276,"gold looted preview")
 do
+    local channel,note
+    for _,o in ipairs(objects) do
+        if o.txt=="Advert sound channel" then channel=o.parent end
+        if o.txt=="When All Rogues is selected, rogues outside your current zone play at approximately 50% of the selected volume." then note=o end
+    end
+    eq(note and note.wrap,true,"rogue volume note wraps")
+    eq(note.parent.point[5],channel.point[5]-channel.h-6,"volume note directly below channel")
+    eq(note.parent.measure(260)>note.parent.measure(channel.w),true,"space for wrapped text")
     local before=#sounds
     clickSetting("Local Only")
+    eq(note:IsVisible(),true,"volume note visible for Local Only")
     eq(#sounds,before+1,"local detection previews sound")
     eq(sounds[#sounds][1],3325,"Stealth preview")
     clickSetting("All Rogues")
+    eq(note:IsVisible(),true,"volume note visible for All Rogues")
     eq(#sounds,before+2,"all rogues preview")
     for _,o in ipairs(objects) do
-        if o.value=="Master" and o.parent then
-            for _,label in ipairs(objects) do
-                if label.parent==o.parent and label.txt=="Advert sound channel" then o.scripts.OnClick(o) end
-            end
-        end
+        if o.value=="Master" and o.parent==channel then o.scripts.OnClick(o) end
     end
     eq(#sounds,before+3,"advert channel click plays once")
     eq(sounds[#sounds][2],"Master","new advert channel used")
@@ -735,6 +750,7 @@ do
     end
     eq(#sounds,before+3,"off does not preview")
     eq(A.db.rogueSound,"off","advert alerts off")
+    eq(note:IsVisible(),true,"volume note visible when off")
 end
 clickSetting("Pearl pickup")
 eq(A.db.soundID,1221,"saves Pearl pickup")
@@ -1132,6 +1148,7 @@ assert(loadfile(tests.."release084.lua"))()(A,eq,fire,function(seconds) at=at+se
 assert(loadfile(tests.."market084.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
 assert(loadfile(tests.."release085.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,units,tickers)
 adTooltips()
+rogueAlerts()
 -- Recheck the class gate when the startup module is loaded again.
 local savedCommand=SlashCmdList.WOOTYLOCKPICKING
 UnitClass=function() return "Mage","MAGE" end
