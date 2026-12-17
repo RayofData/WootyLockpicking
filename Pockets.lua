@@ -223,7 +223,7 @@ function A.pocketReport()
     end
     local out={}
     local function summary(title,t)
-        out[#out+1]="|cfff3d992"..title.."|r"
+        out[#out+1]=A.UI.AccentText(title)
         out[#out+1]="Pockets looted   "..t.picks.."     Items   "..t.items.."     Coins collected   "..A.money(t.coins)
         out[#out+1]="Known item vendor value   "..A.money(t.vendor)
         if t.unknown>0 then out[#out+1]="Items with unknown value   "..t.unknown end

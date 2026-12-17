@@ -1,6 +1,6 @@
 -- Private beta regression checks. Exercise the actual views, mail hooks,
 -- bag snapshots and order ledger with simulated client callbacks.
-return function(A,eq,fire,advance,objects,chat,invites,units)
+return function(A,eq,fire,advance,objects,chat,invites,units,resizeText)
     local function has(s,v) return s:find(v,1,true)~=nil end
     local function click(b,mouse) assert(b and b.scripts.OnClick,"missing button") b.scripts.OnClick(b,mouse or "LeftButton") end
     local function card(name)
@@ -109,6 +109,15 @@ return function(A,eq,fire,advance,objects,chat,invites,units)
             eq(#A.demo,3,"three sample cards")
             eq(#A.order,0,"no live demo requests")
             eq(WootyLockpickingOptions:IsShown(),false,"bar visible for demo")
+            local sample=card("Mira Sample")
+            sample.data.original=string.rep("lockbox ",8)
+            A.refresh()
+            local width=A.bar:GetWidth()
+            resizeText(9)
+            eq(A.bar.gold:GetWidth()>=A.bar.gold:GetStringWidth(),true,"larger text fits tips")
+            eq(sample.original:GetHeight()>=sample.original:GetStringHeight(),true,"job text reflows with header")
+            resizeText(6)
+            eq(A.bar:GetWidth(),width,"restoring font restores bar width")
             for _,d in ipairs(A.demo) do
                 local row=card(d.name)
                 eq(row.target:GetAttribute("type1"),nil,"no protected demo action")
@@ -200,7 +209,7 @@ return function(A,eq,fire,advance,objects,chat,invites,units)
     end
     A.inGroup=lookup
     A.setOpen(true)
-    eq(A.bar.switch.caption.txt,"Close shop","open label")
+    eq(A.bar.switch.caption.txt,"Close Shop","open label")
     A.toggleDemo() eq(A.demo,nil,"demo blocked in real shop")
     UnitIsAFK=function() return true end
     fire("PLAYER_FLAGS_CHANGED","party1")
@@ -209,7 +218,7 @@ return function(A,eq,fire,advance,objects,chat,invites,units)
     eq(A.open,false,"AFK closes")
     A.setOpen(true)
     eq(A.open,false,"AFK cannot reopen")
-    eq(A.bar.switch.caption.txt,"Open shop","closed label")
+    eq(A.bar.switch.caption.txt,"Open Shop","closed label")
     UnitIsAFK=function() return false end
     fire("PLAYER_FLAGS_CHANGED","player")
     eq(A.open,false,"no auto-reopen")

@@ -169,7 +169,7 @@ function A.report(separateCustomer)
     lines[#lines+1]="Customers served   "..unique
     lines[#lines+1]=A.mail.summary()
     local leaders={}
-    lines[#lines+1]="\n|cfff3d992Top 5 customers by lifetime tips|r"
+    lines[#lines+1]="\n"..A.UI.AccentText("Top 5 customers by lifetime tips")
     for i=1,math.min(5,#ranked) do
         local c=ranked[i]
         leaders[i]={person=c,title=c.name.."   ·   "..A.money(c.tip)}

@@ -46,7 +46,7 @@ and board empty, preview three cards. The sample buttons cannot contact anyone,
 start a trade or log a job. Choose Clear demo, click any sample × or type
 /wlp demo to clear. The trade walkthrough is text only.
 
-Click Open shop to start. The green Close shop button shows the shop is open.
+Click the red Open Shop button to start. Green Close Shop means you're open.
 General > Close the shop if I look AFK starts on. An AFK flag, including /afk,
 closes the shop. Open it again yourself when you return. Type /wlp help for
 commands. Copy the WootyWoot Discord, YouTube and addons website links from
@@ -96,7 +96,7 @@ Once a post goes out, that destination is unavailable for 30 seconds.
 Closing and reopening the shop does not bypass this pause. Other channels
 stay available. Each send still needs your click. Hover over a greyed-out
 channel in the menu for the remaining cooldown. The bar's AD tooltip
-shows elapsed time only. Hover over Close shop for this opening and the
+shows elapsed time only. Hover over Close Shop for this opening and the
 total time open today, including earlier openings.
 
 Arriving in Stormwind, Ironforge, Darnassus, Orgrimmar, Undercity or Thunder
@@ -351,7 +351,7 @@ does not start searches. The game may display results in chat.
 
 SELF MARKER
 In General, enable Mark myself and choose an icon. After grouping, click
-Mark myself on the bar. Opening shop and unlocking boxes never apply
+the icon in place of the lock logo. Opening shop and unlocking boxes never apply
 markers. Use /wlp bar if necessary. Raid marking needs the shop open and
 leader or assistant permission. If you disable the option, use Clear
 marker when offered. Change marker settings outside combat.

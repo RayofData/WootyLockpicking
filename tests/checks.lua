@@ -11,6 +11,12 @@ date=os.date
 GetNormalizedRealmName=function() return "Forever" end
 GetBuildInfo=function() return nil,nil,nil,16001 end
 local objects,frames={},{}
+local glyphWidth=6
+EventRegistry={RegisterCallback=function(self,name,fn) self[name]=fn end}
+local function resizeText(width)
+    glyphWidth=width
+    EventRegistry["TextSizeManager.OnTextScaleUpdated"]()
+end
 local methods={}
 local mt={__index=function(_,k)
     if methods[k] then return methods[k] end
@@ -41,7 +47,7 @@ function methods:SetScrollChild(child) self.child=child end
 function methods:GetText() return self.txt end
 function methods:GetStringWidth()
     local shown=tostring(self.txt):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
-    return #shown*6
+    return #shown*glyphWidth
 end
 function methods:GetStringHeight() return 13*math.ceil(math.max(1,self:GetStringWidth()/math.max(1,self.w))) end
 function methods:SetHeight(n) self.h=n end
@@ -1147,7 +1153,7 @@ runSuite("analytics.lua",fire,advance,objects,chat,invited,arg[2])
 runSuite("upgrade.lua",fire,advance,objects,chat,invited,arg[2])
 runSuite("replies.lua",fire,advance,objects,chat,invited)
 runSuite("shop073.lua",fire,advance,objects,invited,units,trade,pick,finish,tickers[1])
-runSuite("beta.lua",fire,advance,objects,chat,invited,units)
+runSuite("beta.lua",fire,advance,objects,chat,invited,units,resizeText)
 runSuite("worn.lua",fire,advance)
 runSuite("reports081.lua",objects)
 runSuite("release084.lua",fire,advance,objects,chat,invited)

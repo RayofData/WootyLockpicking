@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Title: |cfff3d992Wooty|r Lockpicking
+## Title: |cfffff569Wooty|r |cffffffffLockpicking|r
 ## Notes: Beta. Rogue shop for WoW Forever. Type /wlp for settings.
 ## Version: 0.8.5
 ## Author: LJay

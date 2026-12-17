@@ -62,7 +62,7 @@ local function render(all, count)
     local lines = {}
     for i = 1, (all and #releases or count) do
         local entry = releases[i]
-        lines[#lines+1] = "|cfff3d992" .. entry[1] .. "    " .. entry[2] .. "|r"
+        lines[#lines+1] = U.AccentText(entry[1] .. "    " .. entry[2])
         for n = 3, #entry do lines[#lines+1] = entry[n] end
     end
     frame.body:SetText(table.concat(lines, "\n\n"))
@@ -82,8 +82,8 @@ local function build()
     local icon = f:CreateTexture(nil, "ARTWORK")
     icon:SetSize(24,24)
     icon:SetPoint("TOPLEFT",14,-10)
-    icon:SetTexture("Interface\\AddOns\\WootyLockpicking\\Media\\wooty-lock.tga")
-    U.line(f,46,-14,372,"GameFontNormalLarge"):SetText("|cfff3d992Wooty|r Lockpicking   v"..A.VERSION)
+    icon:SetTexture(U.LOGO)
+    U.line(f,46,-14,372,"GameFontNormalLarge"):SetText(U.TITLE.."   v"..A.VERSION)
     local function close() f:Hide() end
     U.button(f,"×",432,-10,26,close)
     local s = CreateFrame("ScrollFrame",nil,f)

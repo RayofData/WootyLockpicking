@@ -36,7 +36,7 @@ function A.mergeCustomer(into,from)
     into.race=from.race or into.race
     if from.guild~=nil then into.guild=from.guild end
 end
-function A.print(s) print("|cfff3d992Wooty Lockpicking|r  "..s) end
+function A.print(s) print(A.UI.TITLE.."  "..s) end
 function A.moreRecent(j,prior)
     if not prior then return true end
     if j.last~=prior.last then return j.last>prior.last end

@@ -238,7 +238,7 @@ function A.buildReceipt()
     for _,label in pairs(summary.header) do label:SetTextColor(unpack(U.COLOR.accent)) end
     summary.rule=summary:CreateTexture(nil,"ARTWORK")
     summary.rule:SetSize(BODY,1)
-    summary.rule:SetColorTexture(unpack(U.COLOR.edge))
+    summary.rule:SetColorTexture(unpack(U.COLOR.rule))
     summary.rows={}
     for i=1,PER_PAGE do summary.rows[i]=columns(summary) end
     summary.missing=field(summary,12,BODY)
