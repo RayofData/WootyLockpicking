@@ -69,11 +69,6 @@ return function(A,eq,click,find,objects)
     eq(A.db.adReplies,false,"reply checkbox off")
     click("Recognize whispers after my ads")
     eq(A.db.adReplies,true,"reply checkbox on")
-    local ordinary=A.db.autoInvite
-    click("Automatically invite local ad replies")
-    eq(A.db.adReplyInvite,false,"ad invites disabled independently")
-    eq(A.db.autoInvite,ordinary,"ordinary invites unchanged")
-    click("Automatically invite local ad replies")
     local function control(label,kind)
         for _,l in ipairs(objects) do
             if l.kind=="FontString" and l.txt==label then
@@ -84,7 +79,19 @@ return function(A,eq,click,find,objects)
         end
         error("Missing control for "..label)
     end
-    for k,label in pairs({adReplyExtra="Extra reply phrases",adReplyIgnore="Ignore in ad replies",
+    local duration=control("Advertisement response window","Slider")
+    eq(duration.low,1,"minimum duration")
+    eq(duration.high,10,"maximum duration")
+    eq(duration.step,1,"whole minutes")
+    local ordinary=A.db.autoInvite
+    for _,n in ipairs({1,10,2}) do
+        duration.scripts.OnValueChanged(duration,n)
+        eq(A.db.adReplyMinutes,n,"duration saved")
+        local label=n..(n==1 and " minute" or " minutes")
+        eq(control(label,"Slider"),duration,"duration label")
+    end
+    eq(A.db.autoInvite,ordinary,"ordinary invites unchanged")
+    for k,label in pairs({adReplyIgnore="Ignore in ad replies",
         inviteKeywords="Auto-invite keywords"}) do
         local edit=control(label,"EditBox")
         edit:SetText("a phrase, another phrase")

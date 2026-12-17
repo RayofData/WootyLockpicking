@@ -49,15 +49,19 @@ A.buyerHelp="Already included: "..table.concat(buyers,", ")
 -- Only bind a number to an explicit skill phrase. In particular, "3 boxes"
 -- is a quantity and "level 55 lockbox" names a character level.
 local skillTerms={"lockpicking","lockpick","lockbox","lp","skill"}
-local function numericNeed(message)
+local function unrelatedNumber(before,direct)
+    return before:match("level%s*$") or before:match("lvl%s*$") or before:match("tip%s*$") or before:match("pay%s*$")
+        or (direct and (before:match("%d%s*[,.:/]%s*$") or before:match("price%s*$")
+            or before:match("item:%s*$") or before:match("[$#]%s*$")))
+end
+local function numericNeed(message,direct)
     if not message:find("%d") then return end
     local s=" "..message:gsub("|H.-|h.-|h"," "):lower():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","").." "
     for start,digits,stop in s:gmatch("()(%d+)()") do
         local value=tonumber(digits)
         local before=s:sub(1,start-1)
         local after=s:sub(stop)
-        local excluded=before:match("level%s*$") or before:match("lvl%s*$") or before:match("tip%s*$")
-            or before:match("pay%s*$") or after:match("^%s*[gsc]%f[%A]") or after:match("^%s*boxes%f[%A]")
+        local excluded=unrelatedNumber(before,direct) or after:match("^%s*[gsc]%f[%A]") or after:match("^%s*boxes%f[%A]")
             or after:match("^%s*gold%f[%A]") or after:match("^%s*silver%f[%A]") or after:match("^%s*copper%f[%A]")
             or after:match("^%s*lockboxes%f[%A]") or after:match("^%s*tip%f[%A]")
         if not excluded and value>=1 and value<=300 and not before:match("%w$") then
@@ -78,9 +82,9 @@ local function matchRequest(message,source,s)
     if has(s,"recruiting") or has(s,"lfm") or has(s,"lf1m") then return false,"group recruitment" end
     local boxes=A.chatBoxes(message)
     local b=boxes[1]
-    local need=numericNeed(message)
-    local lpContext=has(s,"lp") or message:lower():match("%d%s*lp%f[%A]")
     local direct=source=="WHISPER" or source=="BN"
+    local need=numericNeed(message,direct)
+    local lpContext=has(s,"lp") or message:lower():match("%d%s*lp%f[%A]")
     local lpAsk=direct and has(s,"lp") and (s==" lp " or message:find("?",1,true)
         or anyWord(s,buyers) or anyWord(s,{"doing lp","lp available","still lp"}))
     local service=b or lpAsk or serviceMatch(s) or (asking and pickingContainer(s))
@@ -451,7 +455,7 @@ local function sync(row)
         r.zone=row.zone or r.zone
         if row.listedBoxes then
             if row.savedTypes~=row.listedBoxes then
-                A.history.saveTypes(r,row.listedBoxes)
+                A.history.saveTypes(r,row.listedBoxes,row.privateBoxes)
                 A.Options.RefreshMarket()
                 row.savedTypes=row.listedBoxes
             end
@@ -461,6 +465,7 @@ local function sync(row)
     end
 end
 local pendingWho, reversePending, lastLookup
+A.hiddenRows={}
 -- A dismissed customer or ignored whisper is not a new, direct ad contact.
 local reverseExcluded={}
 local lookupStates={}
@@ -478,16 +483,52 @@ function A.markCompetition(row)
     A.db.advertisers[row.key]={name=row.name,message=r.message}
     if A.Options.RefreshAdvertisers then A.Options.RefreshAdvertisers() end
     if A.Options then A.Options.RefreshMarket() end
-    A.dismiss(row.key,false,"false_positive")
+    A.dismiss(row.key,false,"competition")
     A.print("Muted ads in chat and alerts. Whispers still work. Click × in Targeting to unmute.")
 end
+local function cancelActions(row)
+    if pendingWho and pendingWho.row==row then lookupStates[row.key]=nil pendingWho=nil end
+    if reversePending==row then reversePending=nil end
+    if row.waiting then row.status=nil end
+    row.waiting,row.manualWait,row.keyword=nil,nil,nil
+    row.reverseOpening,row.reverseQueued,row.reversing=nil,nil,nil
+end
+local function clearConversation(row)
+    row.whispers,row.reply=nil,nil
+    if row.source=="WHISPER" or row.source=="BN" then row.original=nil end
+end
+function A.clearRequestCards()
+    for _,list in ipairs({A.rows,A.hiddenRows}) do
+        for _,row in pairs(list) do
+            cancelActions(row)
+            clearConversation(row)
+            row.request.detached=true
+        end
+    end
+    A.rows,A.order,A.hiddenRows={},{},{}
+end
+function A.requestExpired(row,now)
+    return now-row.at>900 and not A.inGroup(row.key) and not (A.trade and row.key==A.trade.key)
+end
 function A.dismiss(k,block,outcome)
-    local row=A.rows[k]
+    local row=A.rows[k] or A.hiddenRows[k]
     if row then
         reverseExcluded[k]=time()
-        if pendingWho and pendingWho.row==row then lookupStates[k]=nil pendingWho=nil reversePending=nil end
-        if outcome=="false_positive" then A.history.falsePositive(k,row.request)
-        else A.history.endRequest(row.request,block and "ignored" or outcome or "dismissed") end
+        cancelActions(row)
+        A.hiddenRows[k]=nil
+        if not block and not outcome and not row.request.job and not row.request.detached then
+            A.hiddenRows[k]=row
+        else
+            clearConversation(row)
+            if outcome=="false_positive" or outcome=="competition" then
+                A.history.falsePositive(k,row.request)
+                if outcome=="false_positive" and not row.request.job and A.recentAd() then
+                    local opening=A.history.opening
+                    opening.suppressed=opening.suppressed or {}
+                    opening.suppressed[k]=true
+                end
+            else A.history.endRequest(row.request,block and "ignored" or outcome) end
+        end
     end
     if block then
         A.db.blocked[k]={at=time(),reason="Job board",name=row and row.name or k}
@@ -511,6 +552,7 @@ end
 function A.resetLookups()
     sightings,lookupStates,reverseExcluded={},{},{}
     pendingWho,reversePending,lastLookup=nil,nil,nil
+    A.hiddenRows={}
 end
 local function endLookup(status)
     if not pendingWho then return end
@@ -575,28 +617,26 @@ end
 local function activeKeyword(row)
     local kw=row.keyword
     if kw and A.open and A.db.channels.WHISPER and kw.list==A.db.inviteKeywords
-        and not row.request.detached and time()-kw.at<=300 then return kw end
+        and kw.opening==A.history.opening and not row.request.detached and time()-kw.at<=300
+        and kw.ignore==A.db.adReplyIgnore and kw.ban==A.db.ban then return kw end
 end
 -- An unknown type is expected on an ad or keyword reply. A known skill requirement
 -- still needs a measured rank, and A.invite always verifies the location.
 local function automatic(row)
-    if not A.open or row.attempts or row.triedInvite or row.filtered then return false end
+    if not A.open or A.rows[row.key]~=row or row.attempts or row.triedInvite or row.filtered
+        or row.request.invited or row.request.job or row.request.detached or A.db.blocked[row.key]
+        or A.away() or InCombatLockdown() or (IsInInstance and IsInInstance())
+        or (A.trade and A.trade.key==row.key) or A.requestExpired(row,time()) then return false end
     if row.reversing or (row.reverseDone and not row.reverseReady) then return false end
     if row.reverseReady then
         if not (A.db.autoInvite and A.db.reverseInvite) then return false end
         local need=row.box and row.box.need
         return not need or (A.skill() or 0)>=need
     end
-    if not A.db.channels[row.source] or (row.keyword and not A.db.channels.WHISPER) then return false end
-    local keyword=activeKeyword(row)
-    if keyword or row.adReply then
-        if A.trade and A.trade.key==row.key then return false end
-        if not keyword then
-            if not A.db.adReplies or not A.db.adReplyInvite then return false end
-            if not A.recentAd(row.adReply) or time()-(row.request.firstWhisper or 0)>300 then return false end
-        end
+    if row.source~="PARTY_INVITE" and not A.db.channels[row.source] then return false end
+    if activeKeyword(row) then
         if not row.box or not row.box.need then return true end
-    elseif not A.db.autoInvite or not row.box or not row.box.need then
+    elseif row.keywordOnly or row.adReply or row.keyword or not A.db.autoInvite or not row.box or not row.box.need then
         return false
     end
     local rank=A.skill()
@@ -604,7 +644,7 @@ local function automatic(row)
 end
 local function inviteLocalReply(row,heard)
     local kw=activeKeyword(row)
-    if row.waiting or not (heard or row.adReply or kw) then return end
+    if row.waiting or not (heard or kw) then return end
     if kw and not row.triedInvite and not A.db.blocked[row.key] and not A.inGroup(row.key) then
         if row.zone and time()-(row.locAt or 0)<=300 then
             local here=A.zone()
@@ -628,7 +668,8 @@ local function consumeInviteLookup(row)
     if pendingWho and pendingWho.row==row then pendingWho.invite=nil end
 end
 function A.invite(row,manual)
-    if A.rows[row.key]~=row or not A.open or A.inGroup(row.key) or A.db.blocked[row.key] then return end
+    if A.rows[row.key]~=row or not A.open or A.inGroup(row.key) or A.db.blocked[row.key]
+        or row.request.job or row.request.detached or A.requestExpired(row,time()) then return end
     if not same(row) then
         if manual then
             if row.zone and time()-(row.locAt or 0)<=300 then A.print(row.name.." is in "..row.zone..".")
@@ -651,6 +692,7 @@ function A.invite(row,manual)
         A.refresh()
         return
     end
+    if not manual and C_PartyInfo and C_PartyInfo.CanInvite and not C_PartyInfo.CanInvite() then return end
     local fn=(C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit
     if not fn then A.print("Invites are unavailable.") return end
     consumeInviteLookup(row)
@@ -698,7 +740,7 @@ local function applyWho(name,zone,lv,class,race,guild)
     elseif pending and pending.row==row and pending.invite and seen.zone and not row.reversing then
         A.invite(row,true)
     end
-    inviteLocalReply(row)
+    if pending and pending.row==row then inviteLocalReply(row) end
     return true
 end
 -- nil means the result was ignored, false means only player details changed.
@@ -771,7 +813,7 @@ A.register("CHAT_MSG_SYSTEM",function(msg)
     if sent then
         local k=key((sent:gsub("^%[",""):gsub("%]$","")))
         if k and not A.db.blocked[k] then
-            local r=A.rows[k]
+            local r=A.rows[k] or A.hiddenRows[k]
             local recorded=A.history.noteInvite(k,r and r.request)
             if r then consumeInviteLookup(r) end
             if r and recorded and not r.triedInvite then
@@ -794,13 +836,17 @@ end)
 function A.tick()
     A.closeIfAFK()
     A.history.prune(time())
+    A.recentAd() -- Discard suppression when the current window elapses.
     for k,at in pairs(reverseExcluded) do if time()-at>300 then reverseExcluded[k]=nil end end
     A.Options.MarketTick()
     A.UI.refreshPlayerTooltip()
     lookupBusy()
     for i=#A.order,1,-1 do
         local r=A.rows[A.order[i]]
-        if time()-r.at>900 and not A.inGroup(r.key) and not (A.trade and r.key==A.trade.key) then A.dismiss(r.key,false,"expired") end
+        if A.requestExpired(r,time()) then A.dismiss(r.key,false,"expired") end
+    end
+    for k,r in pairs(A.hiddenRows) do
+        if A.requestExpired(r,time()) then A.dismiss(k,false,"expired") end
     end
     if not A.open then return end
     A.clockShop()
@@ -894,26 +940,100 @@ function A.previewAdReply(message)
     if not A.db.channels.WHISPER then return "Whisper detection is off in this profile." end
     if not A.db.adReplies then return "Turn on “Recognize whispers after my ads” under Targeting." end
     local last=A.recentAd()
-    if not last then return "No ad posted in the last five minutes of this opening." end
+    if not last then return "No ad in this opening within "..A.replyDuration(A.db.adReplyMinutes).."." end
+    if not A.text(message) then return "Try /wlp reply followed by a whisper." end
     local s=words(message)
-    local ok,reason,b=matchRequest(message,"WHISPER",s)
-    local match,q=A.matchAdReply(message,"WHISPER",ok,reason,namedCity(s))
-    if not match then return "No ad reply match." end
+    local _,reason,b=matchRequest(message,"WHISPER",s)
+    local match,q=A.matchAdReply(message,"WHISPER",namedCity(s))
+    if not match or reason=="blocked word" then return "Ignored whisper." end
+    if q and b and b.numeric then b=nil end
     return "Ad reply   ·   "
         ..(b and b.name or A.estimateLabel(q)).."   ·   "..A.history.adList(last.id)
 end
-local function setBoxQuantities(message,boxes)
+local function setBoxQuantities(message,boxes,direct)
     if not boxes or #boxes==0 then return end
     -- Lua pattern classes match individual bytes, so normalize the UTF-8 sign first.
     local plain=message:lower():gsub("|hitem:.-|h",""):gsub("|h",""):gsub("[%[%]]",""):gsub("×","x")
+    if direct then plain=plain:gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","") end
     for _,box in ipairs(boxes) do
         local term=box.name:lower():gsub("(%W)","%%%1")
-        local q=plain:match("(%d+)%s*x%s*"..term) or plain:match("(%d+)%s+"..term)
-            or plain:match(term.."%s*x%s*(%d+)")
-        box.quantity=tonumber(q)
+        local pos,q=plain:match("()(%d+)%s*x%s*"..term)
+        if not q then pos,q=plain:match("()(%d+)%s+"..term) end
+        if direct and pos and unrelatedNumber(plain:sub(1,pos-1),true) then q=nil end
+        if not q then q=plain:match(term.."%s*x%s*(%d+)") end
+        if q and (not direct or (#q<=2 and tonumber(q)>0)) then box.quantity=tonumber(q) end
     end
 end
 local activitySequence=0
+local function activeRow(k)
+    local row=A.rows[k] or A.hiddenRows[k]
+    if not row then return end
+    local r=row.request
+    if r.job or r.detached or r.outcome=="expired" or r.outcome=="unserved" or A.requestExpired(row,time()) then
+        A.dismiss(k,false,r.job and "completed" or "expired")
+        return
+    end
+    return row
+end
+local function showRow(row)
+    local k=row.key
+    if not A.rows[k] then
+        A.hiddenRows[k]=nil
+        A.rows[k]=row
+        A.order[#A.order+1]=k
+    end
+    row.at=time()
+    activitySequence=activitySequence+1
+    row.sequence=activitySequence
+    row.adReply=row.request.adReply
+    row.quantity=row.request.quantity
+end
+local function rememberWhisper(row,message)
+    local history=row.whispers or {}
+    if #history==12 then table.remove(history,1) end
+    history[#history+1]=message
+    row.whispers=history
+    if row.source=="WHISPER" or row.source=="BN" then row.original=message
+    else row.reply=message end
+end
+local function updateBoxes(row,boxes,primary,detected,private,correction)
+    local r=row.request
+    if boxes and #boxes>0 then
+        if private and row.listedBoxes and not correction then
+            -- A customer may link one type at a time. Refresh repeats in place.
+            local combined={}
+            local index={}
+            for i,b in ipairs(row.listedBoxes) do
+                combined[i]=b
+                index[b.id or b.name:lower()]=i
+            end
+            for _,b in ipairs(boxes) do
+                local i=index[b.id or b.name:lower()]
+                if i then b.quantity=b.quantity or combined[i].quantity end
+                combined[i or #combined+1]=b
+            end
+            boxes=combined
+        end
+        row.listedBoxes=boxes
+        row.privateBoxes=private
+        row.boxNumericOnly=nil
+        r.detection=detected or "name"
+        r.need=primary and primary.need or boxes[1].need
+    elseif primary and primary.numeric and (not row.listedBoxes or correction) then
+        row.box=primary row.boxNumericOnly=true
+        row.listedBoxes=nil r.types=nil
+        r.need=primary.need r.detection="numeric"
+        r.above=aboveSkill(nil,r.need,r.rank)
+    end
+end
+local function announce(row,reveal)
+    if row.filtered or (IsInInstance and IsInInstance()) then return end
+    if reveal then A.revealShop(true) end
+    if row.announced then return end
+    row.announced=true
+    if A.db.sound then A.playAlert(A.db.soundID) end
+    if A.db.showPopup and A.requestToast then A.requestToast(row) end
+end
 function A.hear(message,name,src,channel,guid,lineID)
     if not sources[src] or not A.db.channels[src] or not A.text(message) then return end
     local k=key(name)
@@ -928,103 +1048,94 @@ function A.hear(message,name,src,channel,guid,lineID)
     end
     local ok,reason,primary,boxes,detected=matchRequest(message,src,wording)
     if not ok and not direct then return end
-    local row=A.rows[k]
-    local follow=A.open and row and direct
+    local row=A.open and activeRow(k)
+    local follow=direct and row
     local city,ambiguous=namedCity(wording)
-    local adMatch,quantity,ignored=A.matchAdReply(message,src,ok,reason,city)
-    -- Excluded messages cannot supply a missing location on an existing card.
-    -- Independent lockpicking requests still use the ordinary matching rules.
-    if direct and not ok and (reason~="no lockpicking request" or ignored) then
-        if A.open then reverseExcluded[k]=time() end
-        return
-    end
-    if ignored and follow and (activeKeyword(row) or row.adReply) then return end
-    local keyword=not ignored and inviteKeyword(wording,src)
-    if adMatch and not ok then ok=true detected="ad_reply" end
-    if keyword and not ok then ok=true detected="keyword" end
-    if quantity and primary and primary.numeric then
-        -- "I got 1 lockbox" supplies a count, not a skill requirement of 1.
-        primary=nil
-        detected="ad_reply"
-    end
-    if direct and city and (adMatch or keyword or (row and (row.adReply or activeKeyword(row)))) then
+    local adMatch,quantity,ignored=A.matchAdReply(message,src,city)
+    local keyword
+    if direct then
+        -- Ordinary requests can qualify independently of ad detection. A ban
+        -- always wins, including on a location update to an existing card.
+        if reason=="blocked word" or (ignored and (not ok or (row and (row.keywordOnly or row.adReply)))) then
+            if A.open then reverseExcluded[k]=time() end
+            return
+        end
+        local ordinary=ok or reason=="no lockpicking request"
+        keyword=ordinary and not ignored and inviteKeyword(wording,src)
+        if not adMatch and not keyword and not ok and not (follow and ordinary) then
+            if A.open and not ordinary then reverseExcluded[k]=time() end
+            return
+        end
+        local suppressed=adMatch and A.history.opening.suppressed
+        if suppressed and suppressed[k] then
+            if not ok and not keyword then return end
+            suppressed[k]=nil
+        end
+        if not ok then detected=adMatch and "ad_reply" or "keyword" end
+        if quantity and primary and primary.numeric then
+            primary=nil
+            detected=adMatch and "ad_reply" or "unknown"
+        end
         -- A question about the rogue's location is not the sender's location.
         if anyWord(wording,{"where","are you in","are u in","you in","u in","you at","u at","your location"})
             or (message:find("?",1,true) and not anyWord(wording,{"i am in","i'm in","im in","i am at","i'm at","im at"})) then
-            city=nil
+            city,ambiguous=nil,nil
         end
     end
-    local firstAdWhisper=follow and adMatch and not row.request.firstWhisper and row.source~="TRADE"
-    -- Keep one contact through repeated keywords, location replies and box details.
-    if follow and not row.request.detached and (activeKeyword(row) or row.request.keywordInvite
-        or (keyword and row.request.firstWhisper)) then ok=false end
-    if ok and follow and not firstAdWhisper and message~=row.original then
-        if not anyWord(wording,buyers) and not listed(wording,A.db.buy) and not message:find("?",1,true) then
-            ok=false
-        end
-    end
-    if not ok and not follow then return end
     local here=A.zone()
     local zone=city
     if not ambiguous and not zone then
         if src=="SAY" or src=="YELL" then zone=here
         elseif src=="GENERAL" then zone=(channel or ""):match("%s%-%s(.+)$") end
     end
-    setBoxQuantities(message,boxes)
-    local rec,rank
-    if ok then
+    setBoxQuantities(message,boxes,direct)
+    local correction=direct and anyWord(wording,{"actually","instead","correction","make that"})
+    if direct and boxes and #boxes==1 and (correction or not row or not row.listedBoxes
+        or (#row.listedBoxes==1 and row.listedBoxes[1].name==boxes[1].name)) then
+        quantity=boxes[1].quantity or quantity
+    end
+    local fresh=not row
+    local restoring=A.hiddenRows[k]~=nil
+    local rank
+    if follow then
+        A.history.contact(k,row.request,time(),adMatch,quantity)
+        rank=A.skill()
+        row.replied=time()
+        if not row.waiting then row.status="Replied" end
+    else
         local required=primary and primary.need
         local away
         if zone and here and knownCity(zone) then away=cityID(zone)~=cityID(here) end
-        rec=A.history.newRequest(k,src,time(),required,detected,boxes,zone,nil,away,adMatch,quantity)
+        local rec=A.history.newRequest(k,src,time(),required,detected,boxes,zone,nil,away,adMatch,quantity)
         rank=rec.rank
         rec.above=aboveSkill(boxes,required,rank)
-        rec.message=plainChat(message,name)
-    else
-        rank=A.skill()
-    end
-    if not A.open then return end
-    local fresh=not row
-    if not row then
-        row={name=name,key=k,request=rec,source=src,at=time()}
-        A.rows[k]=row
-        A.order[#A.order+1]=k
-        A.primeCustomer(row,true)
-    end
-    if rec then
-        row.request=rec row.source=src row.savedTypes=boxes
-        row.adReply=rec.adReply
-        row.quantity=rec.quantity
-        if not fresh and (not follow or primary or (boxes and #boxes>0)) then
-            row.box=nil row.listedBoxes=nil row.boxNumericOnly=nil
+        if not direct then rec.message=plainChat(message,name) end
+        if not A.open then return end
+        if fresh then
+            row={name=name,key=k}
+            A.primeCustomer(row,true)
+        else
+            row.box,row.listedBoxes,row.boxNumericOnly=nil,nil,nil
+            row.keyword,row.keywordOnly=nil,nil
+            row.reply,row.whispered=nil,nil
         end
-    elseif follow and quantity and row.adReply then
-        row.quantity=quantity
-        row.request.quantity=quantity
+        row.request=rec row.source=src row.savedTypes=boxes
+        if not direct then row.original=message end
     end
-    if not follow then row.keyword=nil end
-    if keyword and not row.triedInvite and not activeKeyword(row) then
-        row.keyword={at=time(),list=A.db.inviteKeywords}
+    showRow(row)
+    if direct then
+        rememberWhisper(row,message)
+        if adMatch or keyword or (ignored and A.recentAd()) then row.keywordOnly=true end
+        if keyword and not row.triedInvite and not activeKeyword(row) then
+            row.keyword={at=time(),list=A.db.inviteKeywords,opening=A.history.opening,
+                ignore=A.db.adReplyIgnore,ban=A.db.ban}
+        end
     end
     if src=="GUILD" and GetGuildInfo then readGuild(row,(GetGuildInfo("player"))) end
-    row.at=time()
-    activitySequence=activitySequence+1
-    row.sequence=activitySequence
-    if fresh or (rec and not follow) then row.original=message row.reply=nil row.whispered=nil
-    elseif follow then row.reply=message end
-    if follow then row.status="Replied" row.replied=time() end
-    if primary and primary.numeric and follow and not row.listedBoxes then
-        row.request.need=primary.need row.request.detection="numeric"
-    end
-    if boxes and #boxes>0 then
-        row.listedBoxes=boxes
-        row.boxNumericOnly=nil
-        if not ok then
-            row.request.detection=detected or "name"
-            row.request.need=primary and primary.need or boxes[1].need
-        end
-    elseif primary and primary.numeric and not row.listedBoxes then
-        row.box=primary row.boxNumericOnly=true
+    updateBoxes(row,boxes,primary,detected,direct,correction)
+    if quantity and row.listedBoxes and #row.listedBoxes==1 then
+        row.listedBoxes[1].quantity=quantity
+        row.savedTypes=nil
     end
     if ambiguous then row.zone=nil row.locAt=nil
     else location(row,zone) end
@@ -1040,16 +1151,7 @@ function A.hear(message,name,src,channel,guid,lineID)
     sync(row)
     if row.zone and here and knownCity(row.zone) then row.request.away=cityID(row.zone)~=cityID(here) end
     A.updateFilter(row,rank,here)
-    if (adMatch or keyword) and not row.filtered and not (IsInInstance and IsInInstance()) then
-        A.revealShop(true)
-    end
-    if not row.filtered and not row.announced then
-        row.announced=true
-        if not (IsInInstance and IsInInstance()) then
-            if A.db.sound then A.playAlert(A.db.soundID) end
-            if A.db.showPopup and A.requestToast then A.requestToast(row) end
-        end
-    end
+    announce(row,adMatch or keyword or restoring)
     inviteLocalReply(row,true)
     A.refresh()
 end
@@ -1154,41 +1256,61 @@ function A.finishReverse(r)
     r.reverseReady=nil
 end
 
-A.register("PARTY_INVITE_REQUEST",function(name,tank,healer,damage,_,_,_,guid,quest)
-    if not (A.open and A.db.autoInvite and A.db.reverseInvite) or A.IsSecret(name,tank,healer,damage,quest)
-        or tank or healer or damage or quest then return end
-    local k=key(name)
-    if not k or k==key(A.identity.UnitAddress("player")) or A.db.blocked[k] then return end
-    local r=A.rows[k]
-    local fresh=not r
-    if fresh then
-        if reverseExcluded[k] or A.db.advertisers[k] then return end
-        r={name=name,key=k,source="PARTY_INVITE",at=time(),request={}}
-        A.primeCustomer(r,true)
-    end
-    if r.reverseDone or r.reversing then return end
-    readGUID(r,guid)
-    A.observe(r,"target")
-    A.observe(r,"mouseover")
-    if not canReverse(r) or (r.zone and time()-(r.locAt or 0)<=300 and not same(r)) then return end
+local function declineParty()
     local decline=DeclineGroup or (C_PartyInfo and C_PartyInfo.DeclineInvite)
     if not decline then A.print("Decline is unavailable on this client.") return end
     local ok,result=pcall(decline)
     if not ok or result==false then A.print("The client could not decline the invitation.") return end
+    if StaticPopup_Hide then pcall(StaticPopup_Hide,"PARTY_INVITE") end
+    return true
+end
+A.register("PARTY_INVITE_REQUEST",function(name,tank,healer,damage,_,_,_,guid,quest)
+    if not A.open or A.IsSecret(name,tank,healer,damage,quest) or tank or healer or damage or quest then return end
+    local ad=A.recentAd()
+    if not ad and not (A.db.autoInvite and A.db.reverseInvite) then return end
+    local k=key(name)
+    if not k or k==key(A.identity.UnitAddress("player")) or A.db.blocked[k] then return end
+    local r=activeRow(k)
+    if A.hiddenRows[k] or (ad and A.history.opening.suppressed and A.history.opening.suppressed[k]) then return end
+    local fresh=not r
     if fresh then
-        local ad=A.db.adReplies and A.recentAd()
+        if (not ad and reverseExcluded[k]) or A.db.advertisers[k] then return end
+        r={name=name,key=k,source="PARTY_INVITE",at=time(),request={}}
+        A.primeCustomer(r,true)
+    end
+    readGUID(r,guid)
+    A.observe(r,"target")
+    A.observe(r,"mouseover")
+    if not ad then
+        if r.reverseDone or r.reversing or not canReverse(r)
+            or (r.zone and time()-(r.locAt or 0)<=300 and not same(r)) then return end
+        if not declineParty() then return end
+    end
+    if fresh then
         r.request=A.history.newRequest(k,"PARTY_INVITE",r.at,nil,ad and "ad_reply" or "party_invite",nil,r.zone,nil,false,not not ad)
-        r.adReply=r.request.adReply
-        A.rows[k]=r
-        A.order[#A.order+1]=k
-        activitySequence=activitySequence+1
-        r.sequence=activitySequence
         r.original="Incoming party invitation"
+    elseif ad then
+        A.history.contact(k,r.request,time(),true)
+    end
+    if fresh or ad then showRow(r) end
+    if ad then
+        -- The prompt itself is never permission to send a replacement.
+        r.keywordOnly=true
+        r.reverseOpening,r.reverseQueued=nil,nil
+        if reversePending==r then reversePending=nil end
+        sync(r)
+        A.updateFilter(r,(A.skill()))
+        announce(r,true)
+        A.refresh()
+        if A.db.reverseInvite and r.declinedAd~=ad.id and not A.away() and not InCombatLockdown()
+            and not (IsInInstance and IsInInstance()) and not A.inGroup(k) and declineParty() then
+            r.declinedAd=ad.id
+        end
+        return
     end
     r.reverseDone=true
     r.reversing=true
     r.reverseOpening=A.history.opening
-    if StaticPopup_Hide then pcall(StaticPopup_Hide,"PARTY_INVITE") end
     C_Timer.After(.2,function()
         r.reversing=nil
         A.finishReverse(r)
@@ -1344,7 +1466,9 @@ function A.setOpen(on)
     if not on then
         if pendingWho then endLookup("Cancelled") end
         reversePending=nil
-        for _,row in pairs(A.rows) do row.waiting=nil row.manualWait=nil row.keyword=nil end
+        for _,list in ipairs({A.rows,A.hiddenRows}) do
+            for _,row in pairs(list) do cancelActions(row) clearConversation(row) end
+        end
     end
     A.refresh()
 end

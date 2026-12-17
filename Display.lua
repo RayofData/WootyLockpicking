@@ -345,6 +345,20 @@ local function rowWidget()
     for _,f in ipairs({r.original,r.reply}) do
         f:SetWordWrap(true) f:SetNonSpaceWrap(true) f:SetJustifyV("TOP")
     end
+    r.messages=CreateFrame("Frame",nil,r)
+    r.messages:EnableMouse(true)
+    r.messages:SetPoint("TOPLEFT",47,-44)
+    r.messages:SetPoint("TOPRIGHT",-11,-44)
+    U.Tooltip(r.messages,function(tip)
+        local history=r.data and r.data.whispers
+        if not history then return end
+        tip:SetText("Recent whispers",unpack(U.COLOR.accent))
+        for i,line in ipairs(history) do
+            local latest=i==#history
+            local c=latest and U.COLOR.ivory or U.COLOR.dim
+            tip:AddLine((latest and U.AccentText("Latest").."  " or "")..line,c[1],c[2],c[3],true)
+        end
+    end,"ANCHOR_RIGHT")
     r.ask=U.button(r,"Ask boxes",0,0,85,function() if r.data and not r.data.demo then A.message("ask",r.data) end end)
     r.offer=U.button(r,"Whisper",0,0,94,function()
         local d=r.data
@@ -386,7 +400,7 @@ local function rowWidget()
     r.remove:SetPoint("BOTTOMRIGHT",r,"BOTTOMRIGHT",-7,5)
     U.Tooltip(r.remove,function(tip)
         if r.data and r.data.demo then tip:AddLine("Clear all sample customers.") return end
-        tip:AddLine("Left-click to dismiss and keep the request.")
+        tip:AddLine("Left-click to hide. The next whisper restores this request.")
         tip:AddLine("Right-click to remove this false positive from statistics.")
         tip:AddLine("Shift-right-click to mute public ads in chat and alerts. Offers stay in Competition and whispers still work.")
         tip:AddLine("Shift-left-click to block this customer.")
@@ -413,21 +427,26 @@ local function paintRow(r,d,top,rank,roster)
     local state=A.trade and d.key==A.trade.key and "In trade" or d.status or d.source
     if d.adReply then state="Ad reply  ·  "..state end
     local boxText=b and (A.colorNeed(b.need,rank)..b.name.."  ·  "..(b.need or "?").." skill|r") or A.estimateLabel(d.quantity)
+    if b and d.quantity then boxText="~"..d.quantity.." × "..boxText end
     if d.listedBoxes and #d.listedBoxes>1 then boxText=boxText.."  +"..(#d.listedBoxes-1) end
     r.info:SetText(boxText.."    |cffdcc69c"..state.."|r")
     r.original:SetHeight(0)
     r.original:SetText(d.original or "")
     local h=math.max(14,r.original:GetStringHeight())
+    local _,line=U.Measure("GameFontHighlightSmall","Ag")
+    if d.whispers then h=math.min(h,3*line) end
     r.original:SetHeight(h)
     r.reply:SetShown(d.reply~=nil)
     if d.reply then
         r.reply:ClearAllPoints() r.reply:SetPoint("TOPLEFT",47,-48-h)
         r.reply:SetHeight(0)
         r.reply:SetText(U.AccentText("Reply").."  "..d.reply)
-        local rh=math.max(14,r.reply:GetStringHeight())
+        local rh=math.min(3*line,math.max(14,r.reply:GetStringHeight()))
         r.reply:SetHeight(rh)
         h=h+rh+4
-    end
+    else r.reply:SetText("") end
+    r.messages:SetHeight(h)
+    r.messages:SetShown(d.whispers~=nil)
     r:SetHeight(80+h)
     r.ask:SetShown(b==nil)
     r.ask:SetEnabled(not d.demo and A.db.enabled.ask)
@@ -604,7 +623,13 @@ function A.refresh(roster)
     local top=65
     for i,r in ipairs(rows) do
         local data=i<=count and display[offset+i]
-        if data then top=top+paintRow(r,data,top,rank,roster)+3 else r.data=nil r:Hide() end
+        if data then top=top+paintRow(r,data,top,rank,roster)+3
+        else
+            r.data=nil
+            r.original:SetText("")
+            r.reply:SetText("")
+            r:Hide()
+        end
     end
     local pages=count>0 and total>#rows
     bar.prev:SetShown(pages) bar.next:SetShown(pages)

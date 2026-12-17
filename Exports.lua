@@ -97,8 +97,10 @@ function emitters.requests(emit,db)
     for _,r in ipairs(db.requests) do
         local wanted=boxList(H.requested(r))
         if wanted=="" and r.quantity then wanted=A.estimateLabel(r.quantity) end
+        -- Older profiles may still have a private message on the original record.
+        local message=r.source~="WHISPER" and r.source~="BN" and r.message or ""
         emit(utc(r.at),r.source,flag(r.shopOpen),r.zone,wanted,r.need,r.lastFilter or "None",
-            H.outcome(r),H.inviteStatus(r,now),r.message)
+            H.outcome(r),H.inviteStatus(r,now),message)
     end
 end
 function emitters.advertisements(emit,db,h)

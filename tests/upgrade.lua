@@ -254,7 +254,7 @@ return function(A,eq,fire,advance,frames,chat,invites,exportDir)
     for _,id in ipairs({141,142}) do
         A.hear("open boxes","Whisper Buyer","WHISPER",nil,nil,id)
     end
-    eq(#A.db.requests,before+2,"a repeated whisper request is still a request")
+    eq(#A.db.requests,before+1,"a repeated whisper updates one active request")
     A.setOpen(false)
     A.init(A.db)
     eq(#A.db.history.competition,4,"competition retained on reload")

@@ -28,7 +28,7 @@ local function observe(t)
         A.primeCustomer(t,false)
         t.primed=true
     end
-    local row=A.rows[t.key]
+    local row=A.rows[t.key] or A.hiddenRows[t.key]
     if row then
         t.request=row.request
         A.mergeCustomer(t,row)
@@ -154,8 +154,6 @@ local function settle(t)
         A.dayGold=nil
         A.lastReceipt=job
         A.Options.RefreshBoxGuide()
-        local row=A.rows[t.key]
-        if row and row.request==t.request then A.dismiss(t.key,false,"completed") end
         A.showSummary(job)
     end
     A.refresh()

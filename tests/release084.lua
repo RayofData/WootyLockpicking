@@ -36,17 +36,39 @@ return function(A,eq,fire,advance,objects,chat,invites)
     A.db.autoInvite=true
     incoming("Cora Ash")
     eq(declined,0,"reverse switch off")
+    local party=A.rows[key("Cora Ash")]
+    eq(party.source,"PARTY_INVITE","card without decline")
+    eq(#invites,base,"no outgoing invitation")
+    A.db.autoInvite=false
     A.db.reverseInvite=true
     incoming("Cora Ash")
     eq(declined,1,"direct local incoming invite after ad declined")
     incoming("Cora Ash")
     eq(declined,1,"no duplicate decline")
-    eq(#invites,base,"outgoing invite deferred")
+    eq(#invites,base,"decline independent of ordinary invites")
     flush()
-    eq(invites[base+1],"Cora Ash","deferred direct invite after ad")
+    eq(#invites,base,"no reversal after an ad")
+    eq(whisper("Cora Ash","hi"),party,"first whisper keeps party card")
+    eq(#A.db.requests,1,"one party request")
+    A.db.inviteKeywords="silver fox"
+    whisper("Cora Ash","Silver fox")
+    eq(invites[base+1],"Cora Ash","later keyword authorizes invite")
     incoming("Cora Ash") flush()
     eq(#invites,base+1,"no reverse invite loop")
     eq(A.rows[key("Cora Ash")].request.adReply,H.opening.last.id,"direct invitation linked to ad")
+    A.db.autoInvite=true
+    local first=whisper("Frost Leaf","Iron Lockbox in IF")
+    incoming("Frost Leaf") flush()
+    eq(declined,2,"whisper first, decline once")
+    eq(A.rows[first.key],first,"whisper first retains card")
+    eq(#A.db.requests,2,"one request per sender")
+    eq(#invites,base+1,"neither route invites")
+    local decline=DeclineGroup
+    DeclineGroup=function() return false end
+    incoming("Autumn Leaf") flush()
+    eq(A.rows[key("Autumn Leaf")].source,"PARTY_INVITE","failed decline retains card")
+    eq(#invites,base+1,"failed decline never reverses")
+    DeclineGroup=decline
     reset()
     A.db.autoInvite=true A.db.reverseInvite=true
     whisper("Lena Elm","LP? I'm in IF")
@@ -75,7 +97,7 @@ return function(A,eq,fire,advance,objects,chat,invites)
     eq(declined,d,"remote, above-skill, cold, blocked and role invitations pass through")
     reset()
     A.db.autoInvite=true A.db.reverseInvite=true
-    A.db.adReplies=false A.db.adReplyInvite=false A.db.channels.WHISPER=false
+    A.db.adReplies=false A.db.channels.WHISPER=false
     C_PartyInfo.CanInvite=function() return false end -- game may still have an incoming prompt
     incoming("Cora Ash")
     eq(declined,d+1,"direct invite declined without ad, whisper or recognition switches")

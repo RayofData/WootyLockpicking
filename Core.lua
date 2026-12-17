@@ -103,11 +103,15 @@ function A.init(saved)
         saved.singleInvitePolicy=true
     end
     saved.retries=nil
-    local defaults={adReplies=true,adReplyInvite=true,adReplyExtra="",adReplyIgnore="",
+    local defaults={adReplies=true,adReplyIgnore="",
         autoInvite=false,inviteKeywords="",rogueSound="off",rogueChannel="SFX",sound=true,scale=1,ban="",extra="",buy="",useRaid=false,
         showPopup=true,minimap=true,minimapIcon="rogue",afkProtection=true,shortCityNames=false,price=0,soundID=5274,lockBar=false,markInParty=false,soundChannel="Master",hideHigh=true,hideAway=true,reverseInvite=false,raidMark=1,manualRank=0}
     for k,v in pairs(defaults) do if saved[k]==nil then saved[k]=v end end
-    saved.adReplyMinutes=nil -- Ad-response detection has a fixed five-minute window.
+    local minutes=tonumber(saved.adReplyMinutes)
+    if not minutes or minutes~=minutes then minutes=2 end
+    saved.adReplyMinutes=math.max(1,math.min(10,math.floor(minutes+.5)))
+    saved.adReplyInvite=nil
+    saved.adReplyExtra=nil
     if saved.soundID==8820 or saved.soundID==8960 then saved.soundID=287276 end
     saved.rogueVolume=nil -- advert playback follows the selected game channel
     if A.resetLookups then A.resetLookups() end

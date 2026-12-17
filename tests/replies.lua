@@ -32,8 +32,8 @@ return function(A,eq,fire,advance,objects,chat,invites)
     C_FriendList={}
     reset()
     eq(A.db.adReplies,true,"enabled when upgraded")
-    eq(A.db.adReplyMinutes,nil,"no time slider override")
-    eq(A.db.adReplyInvite,true,"separate local ad invite option")
+    eq(A.db.adReplyMinutes,2,"default response window")
+    eq(A.db.adReplyInvite,nil,"no automatic local ad invites")
     eq(A.db.autoInvite,false,"ordinary invites remain manual")
     eq(whisper("Cold Caller","I got 5"),nil,"no prior ad")
     local count=#invites
@@ -66,7 +66,10 @@ return function(A,eq,fire,advance,objects,chat,invites)
     eq(contains(A.exportTable("requests"),"5 boxes · Type unknown"),true,"request estimate exported")
     local later=H.ad("YELL","yell","After the whisper")
     whisper(buyer,"I'm in SW")
-    eq(#invites,count+1,"confirmed customer invited once without a type")
+    eq(#invites,count,"confirmed location alone cannot invite an ad reply")
+    A.db.inviteKeywords="inv"
+    whisper(buyer,"inv")
+    eq(#invites,count+1,"keyword invites confirmed customer once without a type")
     eq(invites[#invites],buyer,"right recipient")
     local messages=#chat
     fire("CHAT_MSG_SYSTEM",buyer.." is already in a group.")
@@ -123,7 +126,7 @@ return function(A,eq,fire,advance,objects,chat,invites)
     reset()
     local picked="ive got a one need picked"
     local estimate="1 box · Type unknown"
-    eq(A.db.adReplyExtra,"","only built-in reply phrases")
+    eq(A.db.adReplyExtra,nil,"no phrase setting")
     eq(A.db.showPopup,true,"new request popups enabled")
     count,messages=#invites,#chat
     C_Timer.After=holdPopup
@@ -181,7 +184,11 @@ return function(A,eq,fire,advance,objects,chat,invites)
     eq(#A.db.requests,3,"Trade creates no request")
     for i,msg in ipairs({"ive got a one minute wait","I got a 5","I got 5 gold","I got a friend",
         "I got a","I got a need picked","I got a 5 need picked","I got a one need help"}) do
-        rejected("Nonbuyer "..string.char(64+i),msg)
+        local r=whisper("Nonbuyer "..string.char(64+i),msg)
+        eq(r.adReply,latest.id,"nonbuyer still captured")
+        eq(r.quantity,nil,"no invalid estimate")
+        eq(r.request.need,nil,"no invalid skill")
+        popup:Hide()
     end
     A.db.channels.WHISPER=false
     rejected("Whispers Off")
@@ -195,7 +202,7 @@ return function(A,eq,fire,advance,objects,chat,invites)
     A.db.blocked[A.identity.Key("Blocked Visitor")]={}
     rejected("Blocked Visitor")
     checkReply("Several Boxes","have 4 boxes",4)
-    advance(300)
+    advance(119)
     checkReply("Boundary Buyer",picked)
     advance(1)
     rejected("Expired Advert")
@@ -367,7 +374,9 @@ return function(A,eq,fire,advance,objects,chat,invites)
     end
     for _,msg in ipairs({"hey","I got 5 gold","5g","meet at 5","I got 5 minutes","level 5","inv for Deadmines",
         "WTS Iron Lockbox","lfm inv","I have 0","100","5:30","hi there","I got 5 kills","I have two friends"}) do
-        eq(whisper("Not Buyer",msg),nil,"rejected "..msg)
+        local r=whisper("Not Buyer",msg)
+        eq(r.adReply,current.id,"generic ad whisper "..msg)
+        eq(r.quantity,nil,"unrelated number ignored "..msg)
     end
     for _,src in ipairs({"GUILD","SAY","TRADE","GENERAL","LFG","YELL"}) do
         A.hear("I got 5","Public Buyer",src)
@@ -398,59 +407,58 @@ return function(A,eq,fire,advance,objects,chat,invites)
     A.db.channels.WHISPER=false
     eq(whisper("Skip Buyer","inv"),nil,"whisper listener off")
     A.db.channels.WHISPER=true
-    A.db.adReplyExtra="meet up, near the fountain"
-    eq(whisper("Custom Buyer","Can we meet up?").adReply,current.id,"custom phrase")
+    eq(whisper("Custom Buyer","Can we meet up?").adReply,current.id,"no phrase list needed")
     A.db.adReplyIgnore="meet up, invite"
-    eq(whisper("Skip Buyer","Can we meet up?"),nil,"ignore beats custom")
+    eq(whisper("Skip Buyer","Can we meet up?"),nil,"ignore applies to generic whisper")
     eq(whisper("Skip Buyer","invite"),nil,"ignore beats default")
     A.db.ban="inv"
     eq(whisper("Skip Buyer","inv"),nil,"ban still applies")
     A.db.ban=""
-    A.db.adReplyInvite=false
     whisper("Local Buyer","I got 5 in SW")
-    eq(#invites,count,"ad invite off")
-    A.db.adReplyInvite=true
+    eq(#invites,count,"ad reply manual")
+    A.db.autoInvite=true
     whisper("Another Local","I got 5 in SW")
-    eq(#invites,count+1,"local ad invite on")
+    eq(#invites,count,"ordinary switch cannot auto-invite ad reply")
+    A.db.autoInvite=false
     A.db.adReplies=false
     eq(whisper("Skip Buyer","I got 5"),nil,"replies disabled")
     eq(whisper("Ordinary Buyer","Iron Lockbox in SW").adReply,nil,"normal matcher independent")
-    eq(#invites,count+1,"manual ordinary request")
+    eq(#invites,count,"manual ordinary request")
     A.db.adReplies=true
-    advance(300)
-    eq(whisper("End Buyer","3 here").adReply,current.id,"inclusive five minutes")
+    advance(119)
+    eq(whisper("End Buyer","3 here").adReply,current.id,"before two minutes")
     advance(1)
-    eq(whisper("Late Buyer","I got 5"),nil,"after five minutes")
+    eq(whisper("Late Buyer","I got 5"),nil,"at two minutes")
     A.db.adReplyMinutes=6
-    eq(whisper("Late Buyer","I got 5"),nil,"legacy slider cannot extend reply interval")
+    eq(whisper("Late Buyer","I got 5").adReply,current.id,"slider can extend reply interval")
     A.setOpen(false)
     local total=#A.db.requests
     eq(whisper("Closed Buyer","I got 5 in SW"),nil,"closed shop stays quiet")
     eq(#A.db.requests,total,"closed shop ignores ambiguous short replies")
     whisper("Closed Buyer","I need LP")
     eq(#A.db.requests,total+1,"explicit closed shop request still logs")
-    eq(#invites,count+1,"closed shop sends no invite")
+    eq(#invites,count,"closed shop sends no invite")
     reset()
     H.ad("Trade","ad","Now open")
     local pending=whisper("New Visitor","3 here")
     count=#invites
     fire("CHAT_MSG_SYSTEM","New Visitor: Level 45 - Stormwind City")
     eq(pending.level,45,"location supplied by client")
-    eq(#invites,count+1,"client confirmation triggers a single invite")
+    eq(#invites,count,"client confirmation alone cannot invite")
     fire("CHAT_MSG_SYSTEM","New Visitor: Level 45 - Stormwind City")
-    eq(#invites,count+1,"repeated confirmation ignored")
+    eq(#invites,count,"repeated confirmation ignored")
     whisper("Slow Visitor","4 here")
     advance(301)
     whisper("Slow Visitor","I'm in SW")
-    eq(#invites,count+1,"stale ad lead cannot trigger a late automatic invite")
+    eq(#invites,count,"stale ad lead cannot trigger a late automatic invite")
     local custom=A.db
     custom.adReplyInvite=false
     custom.adReplyMinutes=11
     custom.adReplyExtra="my custom reply"
     A.init(custom)
-    eq(A.db.adReplyInvite,false,"ad invite preference saved")
-    eq(A.db.adReplyMinutes,nil,"obsolete window retired")
-    eq(A.db.adReplyExtra,"my custom reply","custom reply saved")
+    eq(A.db.adReplyInvite,nil,"obsolete invitation preference removed")
+    eq(A.db.adReplyMinutes,10,"window clamped")
+    eq(A.db.adReplyExtra,nil,"obsolete reply phrases removed")
     reset()
     H.ad("Trade","ad","Ad in Trade")
     A.hear("LF rogue to open Iron Lockbox","Public Buyer","TRADE","Trade")

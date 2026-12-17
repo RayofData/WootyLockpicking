@@ -169,9 +169,9 @@ return function(A,eq,fire,advance,objects,chat,invites,units,resizeText)
     local ex,following
     for _,o in ipairs(objects) do
         if o.kind=="FontString" and o.txt==A.replyHelp then ex=o end
-        if o.kind=="FontString" and o.txt=="Automatically invite local ad replies" and o.parent.parent:IsShown() then following=o.parent end
+        if o.kind=="FontString" and o.txt=="Advertisement response window" and o.parent.parent:IsShown() then following=o.parent end
     end
-    eq(ex.txt:sub(1,9),"Examples:","short examples label")
+    eq(has(ex.txt,"keyword"),true,"ad help explains keyword requirement")
     local height=45
     ex.GetStringHeight=function() return height end
     fire("UI_SCALE_CHANGED")
