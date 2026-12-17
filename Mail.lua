@@ -75,8 +75,8 @@ function M.summary()
         local _,_,l,r=M.counts(o)
         locked=locked+l ready=ready+r
     end
-    return ("\n|cfff3d992Mail orders|r\n%d jobs   ·   %d active   ·   %d returned   ·   %s tips\n%d boxes unlocked   ·   %d to unlock   ·   %d to return\n%d letters to review   ·   Average per job   %s"):format(
-        jobs,active,jobs-active,A.money(gold),boxes,locked,ready,#db.pending,A.money(jobs>0 and math.floor(gold/jobs) or 0))
+    return ("\n%s\n%d jobs   ·   %d active   ·   %d returned   ·   %s tips\n%d boxes unlocked   ·   %d to unlock   ·   %d to return\n%d letters to review   ·   Average per job   %s"):format(
+        A.UI.AccentText("Mail orders"),jobs,active,jobs-active,A.money(gold),boxes,locked,ready,#db.pending,A.money(jobs>0 and math.floor(gold/jobs) or 0))
 end
 local function orderFor(k)
     for _,j in ipairs(db.orders) do if j.key==k then return j end end

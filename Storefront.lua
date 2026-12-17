@@ -64,7 +64,8 @@ local function addAdHistory(tip,opening)
     end
     table.sort(list,function(a,b) return a.id>b.id end)
     for _,entry in ipairs(list) do
-        tip:AddDoubleLine(entry.label..":",entry.age,1,.92,.7,1,1,1)
+        local gold=U.COLOR.gold
+        tip:AddDoubleLine(entry.label..":",entry.age,gold[1],gold[2],gold[3],unpack(U.COLOR.ivory))
     end
     if #list==0 then tip:AddLine("No ads posted since opening.") end
 end
@@ -101,18 +102,20 @@ function A.showLiveTooltip(tip,paint)
     repaint()
 end
 function A.bindLiveTooltip(button,paint,anchor)
-    button:SetScript("OnEnter",function(self)
+    local function enter(self)
         GameTooltip:SetOwner(self,anchor or "ANCHOR_TOP")
         A.showLiveTooltip(GameTooltip,paint)
-    end)
-    button:SetScript("OnLeave",leave)
+    end
+    button:HookScript("OnEnter",enter)
+    button:HookScript("OnLeave",leave)
     button:HookScript("OnHide",leave)
+    return enter,leave
 end
 
 function A.bindAdTooltip(button) A.bindLiveTooltip(button,paintAdTooltip) end
 function A.bindShopTooltip(button)
     A.bindLiveTooltip(button,function(tip)
-        tip:SetText(A.open and "Close shop" or "Open shop")
+        tip:SetText(A.open and "Close Shop" or "Open Shop")
         local now=time()
         local opening=A.open and A.history.opening
         if opening then tip:AddLine("Shop open for "..elapsed(now-opening.since)) end

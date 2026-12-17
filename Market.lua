@@ -65,7 +65,7 @@ end
 
 local function offerTip(tip,entry)
     local ad=entry.ad
-    tip:SetText(ad.name)
+    tip:SetText(ad.name,unpack(U.COLOR.accent))
     tip:AddDoubleLine("Detected",date("%Y-%m-%d %H:%M:%S",ad.at))
     tip:AddDoubleLine("Channel",ad.channel or "Unknown")
     if entry.count then tip:AddDoubleLine("Adverts",tostring(entry.count)) end
@@ -75,7 +75,8 @@ local function offerTip(tip,entry)
     if area then tip:AddDoubleLine("Offer area (unverified)",area) end
     local data=A.playerInfo(ad.name)
     if data and data.zone then tip:AddDoubleLine("Last known area",data.zone) end
-    tip:AddLine((ad.message or "No message recorded"):gsub("|","||"),1,.94,.81,true)
+    local ink=U.COLOR.ivory
+    tip:AddLine((ad.message or "No message recorded"):gsub("|","||"),ink[1],ink[2],ink[3],true)
 end
 local function makeRow(panel)
     local r=CreateFrame("Frame",nil,panel)

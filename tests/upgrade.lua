@@ -71,7 +71,33 @@ return function(A,eq,fire,advance,frames,chat,invites,exportDir)
     eq(#invites,base+3,"opt-in also has no retry")
     A.init(A.db)
     eq(A.db.autoInvite,true,"explicit opt-in survives reload")
-    eq(A.bar.gold.txt:match("^Tips Today: ")~=nil,true,"tips caption")
+    local bar=A.bar
+    eq(bar.gold.txt:match("^Today's Tips: ")~=nil,true,"tips caption")
+    local function checkHeader(first)
+        local right=0
+        for _,widget in ipairs({first,bar.title,bar.gold,bar.switch,bar.ad,bar.gear}) do
+            local anchor,offset,_,x=widget:GetPoint()
+            local left=x or offset
+            if anchor=="TOPRIGHT" then left=bar:GetWidth()+left-widget:GetWidth() end
+            assert(left>=right,"header controls must stay in order without overlap")
+            right=left+widget:GetWidth()
+        end
+        eq(right<=bar:GetWidth(),true,"header stays inside bar")
+        eq(bar.gold:GetWidth()>=bar.gold:GetStringWidth(),true,"tips fit their button")
+    end
+    checkHeader(bar.logo)
+    local originalGold=A.dayGold
+    local originalWidth=bar:GetWidth()
+    A.dayGold=12345678910
+    A.refresh()
+    eq(has(bar.gold.txt,A.money(A.dayGold)),true,"large tip keeps every denomination")
+    checkHeader(bar.logo)
+    local n=#frames
+    A.refresh()
+    eq(#frames,n,"refresh reuses header widgets")
+    A.dayGold=originalGold
+    A.refresh()
+    eq(bar:GetWidth(),originalWidth,"bar recovers its usual width")
     reset()
 
     -- Simulate a delayed party transition. Events must never attempt the
@@ -87,9 +113,13 @@ return function(A,eq,fire,advance,frames,chat,invites,exportDir)
     A.db.raidMark=6
     fire("GROUP_JOINED")
     eq(A.bar.marker:IsShown(),false,"no marker while solo")
+    eq(bar.logo:IsShown(),true,"normal logo while solo")
     inParty=true
     callbacks[1]()
     eq(A.bar.marker:IsShown(),true,"party visible after delayed roster")
+    eq(bar.logo:IsShown(),false,"marker takes the logo slot")
+    eq(bar.title:IsShown(),true,"marker leaves title visible")
+    checkHeader(bar.marker)
     eq(A.bar.marker.attr.marker,6,"selected square prepared")
     eq(A.db.managedMarker,nil,"unconfirmed mark stays unowned")
     callbacks[2]()
@@ -103,27 +133,36 @@ return function(A,eq,fire,advance,frames,chat,invites,exportDir)
     A.applyMarker()
     for _,fn in ipairs(callbacks) do fn() end
     eq(A.bar.marker:IsShown(),false,"no stale button")
+    eq(bar.logo:IsShown(),true,"turning off marker restores logo")
     eq(A.bar.switch.attr.marker,nil,"disabled marker cannot be applied")
     A.db.markInParty=true
     A.applyMarker()
     eq(A.bar.switch.attr.marker,nil,"opening cannot mark")
     local switch=A.bar.switch
+    local closed=table.concat(switch.fill,",")
     switch.scripts.PostClick(switch,"LeftButton",false)
     eq(A.open,true,"marker-enabled shop switch opens")
+    eq(table.concat(switch.fill,",")~=closed,true,"open shop has a distinct state")
     eq(A.db.managedMarker,nil,"opening did not claim an icon")
     A.bar.marker.scripts.PreClick(A.bar.marker,"LeftButton",false)
     mark=6
     fire("RAID_TARGET_UPDATE")
     eq(A.db.managedMarker,6,"server event confirms icon")
+    eq(bar.logo:IsShown(),true,"confirmed marker restores logo")
     eq(A.bar.switch.attr.type1,nil,"no marker on shop button")
     switch.scripts.PostClick(switch,"LeftButton",false)
     eq(A.open,false,"shop switch closes")
+    eq(table.concat(switch.fill,","),closed,"close restores the closed state")
     A.db.markInParty=false
     A.applyMarker()
     eq(A.bar.clearMarker:IsShown(),true,"owned mark can be removed")
+    eq(bar.logo:IsShown(),false,"clear action takes the same slot")
+    eq(bar.title:IsShown(),true,"clear action leaves title visible")
+    checkHeader(bar.clearMarker)
     mark=2
     fire("RAID_TARGET_UPDATE")
     eq(A.bar.clearMarker:IsShown(),false,"other mark cannot be cleared")
+    eq(bar.logo:IsShown(),true,"logo returns when clear is no longer available")
     mark=0
     A.db.markInParty=true
     A.db.raidMark=8
@@ -133,8 +172,13 @@ return function(A,eq,fire,advance,frames,chat,invites,exportDir)
     A.setOpen(true)
     eq(A.bar.marker:IsShown(),false,"raid without permissions")
     eq(calls,0,"no protected calls on group events")
-    inParty=false
     IsInRaid=function() return false end
+    fire("GROUP_JOINED")
+    eq(bar.marker:IsShown(),true,"party permits marker again")
+    inParty=false
+    fire("GROUP_LEFT")
+    eq(bar.marker:IsShown(),false,"leaving party hides marker action")
+    eq(bar.logo:IsShown(),true,"leaving party restores logo")
     C_Timer.After=original
     reset()
 

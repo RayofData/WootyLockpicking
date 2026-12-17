@@ -67,14 +67,14 @@ bus:SetScript("OnEvent",function(_,event,...)
         SLASH_WOOTYLOCKPICKING2="/wootylockpicking"
         SlashCmdList.WOOTYLOCKPICKING=command
         C_Timer.NewTicker(2,A.tick)
-        A.print("Click Open shop to start. /wlp opens settings.")
+        A.print("Click Open Shop to start. /wlp opens settings.")
         A.welcome()
     elseif initialized then
         for _,fn in ipairs(A.events[event] or {}) do fn(...) end
     end
 end)
 A.register("SKILL_LINES_CHANGED",function() A.refresh() A.bags() end)
-BINDING_HEADER_WOOTYLOCKPICKING="Wooty Lockpicking"
+BINDING_HEADER_WOOTYLOCKPICKING=A.UI.TITLE
 _G["BINDING_NAME_CLICK WootyLockpickingPick:LeftButton"]="Unlock box / complete trade"
 _G["BINDING_NAME_CLICK WootyLockpickingBags:LeftButton"]="Pick or open my next box"
 BINDING_NAME_WOOTYLOCKPICKING_AD="Choose advert channel"

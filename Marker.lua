@@ -2,7 +2,7 @@
 -- player click runs the native secure "raidtarget" action. Never toggle.
 local _,A=...
 local U=A.UI
-local bar,title,pending,pendingAt
+local bar,pending,pendingAt
 local function allowed()
     return IsInGroup() and (not IsInRaid() or UnitIsGroupLeader("player")
         or (UnitIsGroupAssistant and UnitIsGroupAssistant("player")))
@@ -42,7 +42,7 @@ local function paint()
     prepare(bar.clearMarker,clear,"clear")
     bar.marker:SetShown(set~=nil)
     bar.clearMarker:SetShown(clear~=nil)
-    title:SetShown(not set and not clear)
+    bar.logo:SetShown(not set and not clear)
 end
 local generation=0
 function A.applyMarker()
@@ -72,21 +72,27 @@ local function setup(button,mode)
         A.applyMarker()
     end)
 end
-function A.buildMarkerControls(parent,caption)
-    bar,title=parent,caption
-    bar.switch=U.secure(parent,nil,"Open shop",5,-4,83)
+function A.buildMarkerControls(parent)
+    bar=parent
+    bar.switch=U.secure(parent,nil,"Open Shop",304,-4,83)
+    bar.switch:SetStatusColor(U.COLOR.closed)
     bar.switch:RegisterForClicks("LeftButtonUp")
     bar.switch:SetScript("PostClick",function(_,mouse,down)
         if mouse=="LeftButton" and not down and not A.demo then A.setOpen(not A.open) end
     end)
     A.bindShopTooltip(bar.switch)
     local function make(name,text,mode)
-        local b=U.secure(parent,name,text,94,-4,122)
-        b.caption:ClearAllPoints()
-        b.caption:SetPoint("CENTER",b,"CENTER",10,0)
+        local b=U.secure(parent,name,text,5,-4,24)
+        b.caption:Hide()
         b.icon=b:CreateTexture(nil,"ARTWORK")
         b.icon:SetSize(16,16)
-        b.icon:SetPoint("LEFT",6,0)
+        b.icon:SetPoint("CENTER")
+        if mode=="clear" then
+            local clear=U.Label(b,"GameFontHighlight")
+            clear:SetPoint("BOTTOMRIGHT",0,0)
+            clear:SetText("|cffff6961×|r")
+        end
+        U.Tooltip(b,function(tip) tip:AddLine(text) end)
         setup(b,mode)
         b:Hide()
         return b

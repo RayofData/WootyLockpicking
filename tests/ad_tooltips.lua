@@ -68,11 +68,34 @@ return function(A,eq,advance,objects,chat,tick)
     WootyLockpickingOptions:Hide()
     openMessages()
     eq(A.open,false,"navigation leaves shop closed")
+    local preset
+    for _,o in ipairs(objects) do
+        if o.label and o.label.txt=="10s" and o:IsVisible() then preset=o break end
+    end
+    local idle=table.concat(assert(preset,"visible tip preset").fill,",")
+    enter(preset)
+    expect("1000 copper","preset still shows its tooltip while highlighted")
+    eq(table.concat(preset.fill,",")~=idle,true,"tooltip preserves button hover")
+    enter(ad)
+    leave(preset)
+    eq(table.concat(preset.fill,","),idle,"preset restores its resting state")
+    expectAd("Posting an ad opens your shop.","leaving preset preserves new tooltip owner")
+    leave(ad)
     WootyLockpickingOptions:Hide()
+    local switch=A.bar.switch
+    local closed=table.concat(switch.fill,",")
+    enter(switch)
+    eq(table.concat(switch.fill,","),closed,"hover preserves closed shop indicator")
+    leave(switch)
     enter(ad)
     expectAd("Posting an ad opens your shop.","closed shop hint")
     leave(ad)
     A.setOpen(true)
+    local opened=table.concat(switch.fill,",")
+    enter(switch)
+    eq(table.concat(switch.fill,","),opened,"hover preserves open shop indicator")
+    leave(switch)
+    eq(table.concat(switch.fill,","),opened,"leaving restores open shop")
     local sent=#chat
     local choices=menu()
     local trade,general=choices["2. Trade - City"],choices["3. General"]

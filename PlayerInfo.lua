@@ -43,14 +43,16 @@ function U.playerButton(parent,x,y,read)
         data=data or {}
         local class=data.class or person.class
         local c=colorFor(class)
-        tip:SetText(person.name,c and c.r or 1,c and c.g or .86,c and c.b or .57)
+        if c then tip:SetText(person.name,c.r,c.g,c.b)
+        else tip:SetText(person.name,unpack(U.COLOR.accent)) end
         tip:AddDoubleLine("Level",tostring(data.level or person.level or "Unknown"))
         local label=class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]
         tip:AddDoubleLine("Class",label or class or "Unknown")
         tip:AddDoubleLine("Last known area",data.zone or person.zone or "Unknown")
         tip:AddDoubleLine("Last lookup",data.at and date("%b %d %H:%M:%S",data.at) or "None")
-        tip:AddLine(status,.95,.83,.55,true)
-        tip:AddLine("Click to check /who.",.82,.74,.62,true)
+        local gold,dim=U.COLOR.gold,U.COLOR.dim
+        tip:AddLine(status,gold[1],gold[2],gold[3],true)
+        tip:AddLine("Click to check /who.",dim[1],dim[2],dim[3],true)
     end
     local b=U.button(parent,"?",x,y,20,function(self)
         local person=read()

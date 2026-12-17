@@ -4,16 +4,20 @@ local bar,menu,bagButton,bagTip,collapsed,adButton
 local rows,adItems={},{}
 local offset=0
 local toast,generation,preview
-function U.panel(name,w,h,strata)
+function U.panel(name,w,h,strata,headerHeight)
     local f=CreateFrame("Frame",name,UIParent,"BackdropTemplate")
     f:SetSize(w,h)
     f:SetClampedToScreen(true)
     f:SetFrameStrata(strata or "MEDIUM")
     f:EnableMouse(true)
     U.Skin(f,U.COLOR.bg)
-    local edge=f:CreateTexture(nil,"ARTWORK")
-    edge:SetPoint("TOPLEFT",0,0) edge:SetPoint("TOPRIGHT",0,0) edge:SetHeight(1)
-    edge:SetColorTexture(unpack(U.COLOR.accent))
+    if headerHeight then
+        U.Header(f,headerHeight)
+    else
+        local edge=f:CreateTexture(nil,"ARTWORK")
+        edge:SetPoint("TOPLEFT",0,0) edge:SetPoint("TOPRIGHT",0,0) edge:SetHeight(1)
+        edge:SetColorTexture(unpack(U.COLOR.rule))
+    end
     return f
 end
 function U.line(parent,x,y,w,font)
@@ -30,13 +34,11 @@ function U.button(parent,title,x,y,w,fn,primary)
 end
 function U.secure(parent,name,title,x,y,w)
     local b=CreateFrame("Button",name,parent,"SecureActionButtonTemplate,BackdropTemplate")
-    U.Skin(b,U.COLOR.panel)
     b:SetPoint("TOPLEFT",x,y) b:SetSize(w,24)
     b:RegisterForClicks("AnyUp","AnyDown")
     b.caption=U.Label(b,"GameFontHighlightSmall","CENTER")
     b.caption:SetAllPoints() b.caption:SetText(title)
-    b:HookScript("OnDisable",function() b.caption:SetTextColor(.45,.45,.45) end)
-    b:HookScript("OnEnable",function() b.caption:SetTextColor(1,1,1) end)
+    U.StyleButton(b,b.caption)
     return b
 end
 function U.drag(f,key)
@@ -124,6 +126,16 @@ local function channelTip(tip,item)
     if not age then return false end
     tip:SetText("Last advertisement: "..age,unpack(U.COLOR.accent))
 end
+-- Use a row-scoped region that the menu releases with this entry. Leave
+-- Blizzard's pooled highlight, text and disabled states alone.
+local function styleChannel(row)
+    if not row.AttachTexture then return end
+    local fill=row:AttachTexture()
+    fill:SetDrawLayer("BACKGROUND")
+    fill:SetPoint("TOPLEFT",1,-1)
+    fill:SetPoint("BOTTOMRIGHT",-1,1)
+    fill:SetColorTexture(unpack(U.COLOR.button))
+end
 local function bindChannelTip(option,item)
     local function paint(tip) return channelTip(tip,item) end
     -- SetTooltip can unconditionally show an empty frame after its callback.
@@ -138,7 +150,7 @@ local function bindChannelTip(option,item)
     end
 end
 local function bindFallbackTip(b)
-    A.bindLiveTooltip(b,function(tip) return channelTip(tip,b.item) end,"ANCHOR_RIGHT")
+    local enter,leave=A.bindLiveTooltip(b,function(tip) return channelTip(tip,b.item) end,"ANCHOR_RIGHT")
     if b.SetMotionScriptsWhileDisabled then
         b:SetMotionScriptsWhileDisabled(true)
         return
@@ -148,9 +160,9 @@ local function bindFallbackTip(b)
     local hover=CreateFrame("Frame",nil,b)
     hover:SetAllPoints(b)
     hover:EnableMouse(true)
-    hover:SetScript("OnEnter",function() b:GetScript("OnEnter")(b) end)
+    hover:SetScript("OnEnter",function() enter(b) end)
     hover:SetScript("OnLeave",function()
-        if not b:IsEnabled() then b:GetScript("OnLeave")(b) end
+        if not b:IsEnabled() then leave(b) end
     end)
     b.cooldownHover=hover
 end
@@ -177,6 +189,7 @@ function A.adMenu()
                     if input and input.buttonName=="RightButton" then return end
                     post(item)
                 end)
+                if option and option.AddInitializer then option:AddInitializer(styleChannel) end
                 if option and option.SetEnabled then
                     -- Blizzard_Menu polls a function predicate while open.
                     option:SetEnabled(function() return remaining(item)==0 end)
@@ -321,10 +334,13 @@ local function rowWidget()
     r.icon:SetPoint("TOPLEFT",8,-10) r.icon:SetSize(32,32) r.icon:SetTexCoord(.07,.93,.07,.93)
     r.playerInfo=U.playerButton(r,46,-4,function() return r.data end)
     r.who=U.line(r,70,-7,329,"GameFontHighlight")
-    r.age=U.line(r,404,-8,55)
-    r.age:SetJustifyH("RIGHT")
+    r.age=U.Label(r,"GameFontHighlightSmall","RIGHT")
+    r.age:SetPoint("TOPRIGHT",-9,-8)
+    r.age:SetWidth(55)
+    r.age:SetTextColor(unpack(U.COLOR.dim))
     r.info=U.line(r,47,-25,411)
     r.original=U.line(r,47,-44,410)
+    r.original:SetTextColor(unpack(U.COLOR.dim))
     r.reply=U.line(r,47,-60,410)
     for _,f in ipairs({r.original,r.reply}) do
         f:SetWordWrap(true) f:SetNonSpaceWrap(true) f:SetJustifyV("TOP")
@@ -342,7 +358,7 @@ local function rowWidget()
             d.whispered=true
             r.offer:SetText("Whispered")
         end
-    end)
+    end,true)
     r.inv=U.button(r,"Invite",0,0,75,function() if r.data and not r.data.demo then A.invite(r.data,true) end end)
     r.target=U.secure(r,nil,"Target",0,0,99)
     -- Do not start a trade on the target click itself. Recheck identity
@@ -407,7 +423,7 @@ local function paintRow(r,d,top,rank,roster)
     if d.reply then
         r.reply:ClearAllPoints() r.reply:SetPoint("TOPLEFT",47,-48-h)
         r.reply:SetHeight(0)
-        r.reply:SetText("|cfff3d992Reply|r  "..d.reply)
+        r.reply:SetText(U.AccentText("Reply").."  "..d.reply)
         local rh=math.max(14,r.reply:GetStringHeight())
         r.reply:SetHeight(rh)
         h=h+rh+4
@@ -512,6 +528,52 @@ local function paintToast()
     toast.queue:ClearAllPoints()
     toast.queue:SetPoint("TOPLEFT",row.box and 8 or 99,-57)
 end
+-- Size for both shop labels so toggling never moves the click targets.
+-- The usual 480 units include all spare space in the tips button.
+local function placeHeaderButton(button,x,w)
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT",x,-4)
+    button:SetWidth(w)
+end
+local function layoutHeader()
+    if not bar or InCombatLockdown() then return end
+    local tips="Today's Tips: |cfff1d58b"..A.money(A.dayGold).."|r"
+    local font=U.CustomerFont("GameFontHighlight")
+    local titleWidth=U.Measure("GameFontNormal",U.TITLE)+1
+    local tipsX=34+titleWidth+6
+    local shopWidth=math.max(72,U.Measure("GameFontHighlightSmall","Open Shop")+12,
+        U.Measure("GameFontHighlightSmall","Close Shop")+12)
+    local adWidth=math.max(40,U.Measure(font,"AD")+28)
+    local adInset=8+bar.gear:GetWidth()+4+adWidth
+    local right=adInset+4+shopWidth+4
+    local width=math.max(480,tipsX+U.Measure(font,tips)+8+right)
+    bar.gold:SetText(tips)
+    local resize=bar.displayedTips==nil or width~=bar:GetWidth()
+    bar.displayedTips=A.dayGold
+    if not resize then return end
+    bar:SetWidth(width)
+    bar.title:SetWidth(titleWidth)
+    placeHeaderButton(bar.gold,tipsX,width-right-tipsX)
+    placeHeaderButton(bar.switch,width-right+4,shopWidth)
+    placeHeaderButton(bar.ad,width-adInset,adWidth)
+    local extra=width-480
+    bar.queue:SetWidth(121+extra)
+    for _,row in ipairs(rows) do
+        row:SetWidth(width-12)
+        row.who:SetWidth(329+extra)
+        row.info:SetWidth(411+extra)
+        row.original:SetWidth(410+extra)
+        row.reply:SetWidth(410+extra)
+    end
+end
+U.OnFontsChanged(function()
+    if not bar then return end
+    bar.displayedTips=nil
+    -- A wider header also changes the available wrapping width on job cards.
+    -- During combat the regular PLAYER_REGEN_ENABLED refresh handles both.
+    if not InCombatLockdown() then A.refresh() end
+end)
+
 function A.refresh(roster)
     -- Settings checkboxes also use refresh as their boolean change callback.
     if type(roster)~="table" then roster=nil end
@@ -524,11 +586,11 @@ function A.refresh(roster)
     local now=time()
     local day=date("%Y-%m-%d",now)
     if not A.dayGold or A.dayKey~=day then A.dayGold=A.totals("today",now) A.dayKey=day end
-    bar.switch.caption:SetText(A.open and "Close shop" or "Open shop")
+    if A.dayGold~=bar.displayedTips then layoutHeader() end
+    bar.switch.caption:SetText(A.open and "Close Shop" or "Open Shop")
     bar.ad:SetEnabled(not A.demo)
     bar.switch:SetEnabled(not A.demo)
-    bar.switch:SetBackdropColor(unpack(A.open and U.COLOR.open or U.COLOR.panel))
-    bar.gold:SetText("Tips Today: |cfff1d58b"..A.money(A.dayGold).."|r")
+    bar.switch:SetStatusColor(A.open and U.COLOR.open or U.COLOR.closed)
     bar.skill:SetText("Lockpicking  |cfff1d58b"..(rank or "?")..(cap and ("/"..cap) or "").."|r")
     local display=A.demo or visibleRows()
     bar.queue:SetText(((collapsed or not A.open) and "Show Jobs (" or "Hide Jobs (")..#display..")")
@@ -555,16 +617,19 @@ function A.resetBar()
     bar:ClearAllPoints() bar:SetPoint("TOPLEFT",UIParent,"TOPLEFT",42,-140)
 end
 function A.buildUI()
-    bar=U.panel("WootyLockpickingBar",480,65)
+    bar=U.panel("WootyLockpickingBar",480,65,nil,30)
     U.drag(bar,"pos")
     local pos=A.db.pos
     if pos then bar:SetPoint(pos[1],UIParent,pos[2],pos[3],pos[4]) else A.resetBar() end
     bar:SetScale(A.db.scale)
-    local title=U.line(bar,93,-11,121,"GameFontNormal")
-    title:SetText("|cfff3d992Wooty|r Lockpicking")
-    A.buildMarkerControls(bar,title)
-    bar.gold=U.button(bar,"",218,-4,166,function() A.Options.Toggle("stats") end)
+    bar.logo=U.HeaderLogo(bar)
+    bar.logo:SetPoint("TOPLEFT",6,-5)
+    bar.title=U.Label(bar,"GameFontNormal")
+    bar.title:SetPoint("LEFT",bar,"TOPLEFT",34,-16)
+    bar.title:SetText(U.TITLE)
+    bar.gold=U.button(bar,"",150,-4,150,function() A.Options.Toggle("stats") end)
     U.Tooltip(bar.gold,function(t) t:AddLine("Tips earned today. Click for Stats.") end)
+    A.buildMarkerControls(bar)
     adButton=U.button(bar,"AD",391,-4,54,function(_,which)
         if which=="RightButton" then
             menu:Hide()
@@ -579,14 +644,19 @@ function A.buildUI()
     for i=0,2 do
         local strip=adButton:CreateTexture(nil,"ARTWORK")
         strip:SetColorTexture(unpack(U.COLOR.accent))
-        strip:SetPoint("CENTER",adButton,"CENTER",18,1-i*1.5)
+        strip:SetPoint("RIGHT",adButton,"RIGHT",-5-i,1-i*1.5)
         strip:SetSize(7-i*2,1.5)
     end
     A.bindAdTooltip(adButton)
     local gear=CreateFrame("Button",nil,bar)
     gear:SetPoint("TOPRIGHT",-8,-5) gear:SetSize(23,23)
-    gear:SetNormalTexture("Interface\\Buttons\\UI-OptionsButton")
-    gear:SetHighlightTexture("Interface\\Buttons\\UI-OptionsButton","ADD")
+    local cog="Interface\\Buttons\\UI-OptionsButton"
+    gear:SetNormalTexture(cog)
+    local hover=gear:CreateTexture(nil,"HIGHLIGHT")
+    hover:SetAllPoints()
+    hover:SetTexture(cog)
+    hover:SetVertexColor(unpack(U.COLOR.gold))
+    gear:SetHighlightTexture(hover,"BLEND")
     gear:RegisterForClicks("LeftButtonUp","RightButtonUp")
     gear:SetScript("OnClick",function(_,which)
         if which=="RightButton" then A.showBar(false) else A.Options.Toggle() end
@@ -627,6 +697,8 @@ function A.buildUI()
         t:AddLine(A.open and "Show or hide the request list." or "Open your shop to show the request list.")
     end)
     bar.last=U.button(bar,"Last Job",395,-33,79,A.showLastJob)
+    bar.last:ClearAllPoints()
+    bar.last:SetPoint("TOPRIGHT",-6,-33)
     U.Tooltip(bar.last,function(tip)
         local j=A.lastReceipt
         tip:SetText("Last Job")
@@ -727,14 +799,14 @@ function A.buildMinimap()
         if which=="RightButton" then A.Options.Toggle() elseif not InCombatLockdown() then A.showBar(not A.bar:IsShown()) end
     end)
     U.Tooltip(b,function(t)
-        t:AddLine("Wooty Lockpicking")
+        t:AddLine(U.TITLE)
         t:AddLine(#visibleRows().." waiting   ·   "..(A.open and "Open" or "Closed"))
-        t:AddLine("Click for the bar. Right-click for settings.",.7,.8,.85)
+        t:AddLine("Click for the bar. Right-click for settings.",unpack(U.COLOR.dim))
     end)
     b:SetShown(A.db.minimap) A.mini=b
     function A.updateMinimap()
         local pickIcon=C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(1804)
-        icon:SetTexture(A.db.minimapIcon=="wooty" and "Interface\\AddOns\\WootyLockpicking\\Media\\wooty-lock.tga"
+        icon:SetTexture(A.db.minimapIcon=="wooty" and U.LOGO
             or pickIcon or "Interface\\Icons\\Spell_Nature_MoonKey")
     end
     A.updateMinimap()

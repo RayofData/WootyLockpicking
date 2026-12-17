@@ -611,7 +611,7 @@ function A.showDrops(lines,counts)
         if counts[a]~=counts[b] then return counts[a]>counts[b] end
         return a<b
     end)
-    lines[#lines+1]="\n|cfff3d992Top 25 items   ·   All time|r"
+    lines[#lines+1]="\n"..A.UI.AccentText("Top 25 items   ·   All time")
     for i=1,math.min(25,#names) do
         local name=names[i]
         lines[#lines+1]=counts[name].." x "..name
@@ -649,7 +649,7 @@ function A.personalReport()
         lines[#lines+1]=("%s   %d unlocked · %d opened · %s looted"):format(label,x[1],x[2],A.money(x[3]))
     end
     local function summary(label,t)
-        lines[#lines+1]="|cfff3d992"..label.."|r"
+        lines[#lines+1]=A.UI.AccentText(label)
         local b,w=t.Bag,t.World
         row("Total",{b[1]+w[1],b[2]+w[2],b[3]+w[3]})
         row("Bag containers",b)
