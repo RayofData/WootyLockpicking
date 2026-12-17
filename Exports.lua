@@ -179,17 +179,23 @@ function emitters.pickpocketing(emit,db,h)
         end)
     end
 end
+local function csvRow(...)
+    local fields={}
+    -- Count arguments explicitly so missing values keep their columns, even at the end.
+    for i=1,select("#",...) do
+        local value=select(i,...)
+        -- Untrusted chat text should be treated as text by spreadsheets.
+        if type(value)=="string" and value:match("^%s*[=+@%-]") then value="'"..value end
+        local s=value==nil and "" or tostring(value)
+        if s:find('["\r\n,]') then s='"'..s:gsub('"','""')..'"' end
+        fields[i]=s
+    end
+    return table.concat(fields,",")
+end
 function A.exportTable(name)
     local rows={assert(headers[name])}
     emitters[name](function(...)
-        local fields={}
-        for i=1,select("#",...) do
-            local v=select(i,...)
-            -- Untrusted chat text should be treated as text by spreadsheets.
-            if type(v)=="string" and v:match("^%s*[=+@%-]") then v="'"..v end
-            fields[i]=v==nil and "" or tostring(v)
-        end
-        rows[#rows+1]=A.csvRow(fields)
+        rows[#rows+1]=csvRow(...)
     end,A.db,A.db.history)
     return table.concat(rows,"\r\n"),#rows-1
 end

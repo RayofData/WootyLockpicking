@@ -4,9 +4,17 @@ return function(A,eq,fire,objects,chat,invites,mode)
         local notices=0
         local original=A.print
         A.print=function() notices=notices+1 end
-        for i,profile in ipairs({{channels="invalid"},{adChannels="invalid"},{mail={pending={}}},
-                {jobs={{id=1,name="No key",trades={}}}}, {history={ads="invalid"}},
-                {mail={pending={},orders={{name="Test",units=false}}}}}) do
+        local profiles={
+            {channels="invalid"},
+            {adChannels="invalid"},
+            {mail={pending={}}},
+            {jobs={{id=1,name="No key",trades={}}}},
+            {history={ads="invalid"}},
+            {mail={pending={},orders={{name="Test",units=false}}}},
+            {mail={pending={{name="Test",key="test",units=false}},orders={}}},
+            {mail={pending={},orders={{name="Test",units={false}}}}},
+        }
+        for i,profile in ipairs(profiles) do
             WootyLockpickingProfile=profile
             fire("PLAYER_LOGIN")
             eq(notices,i,"invalid profile reported once")

@@ -259,6 +259,22 @@ return function(A,eq,fire,advance,objects,invited,units)
         fire("GROUP_ROSTER_UPDATE")
         UnitFullName=read
         eq(count,40,"single roster scan for ten unrelated cards")
+
+        -- Two unit tokens can briefly return the same name. A repaint must
+        -- use the same target as an individual lookup and never confirm a join.
+        units.raid1={"Buyer","J",50}
+        units.raid2={"Buyer","J",50}
+        local row=A.rows[A.identity.Key("Buyer J")]
+        H.noteInvite(row.key,row.request)
+        A.refresh()
+        local target
+        for _,o in ipairs(objects) do
+            if o.data==row and o.target then target=o.target:GetAttribute("unit") end
+        end
+        eq(target,"raid1","ordinary redraw targets the first matching unit")
+        eq(row.request.acceptedAt,nil,"redrawing the board cannot accept an invite")
+        fire("GROUP_ROSTER_UPDATE")
+        eq(row.request.acceptedAt,time(),"roster event confirms the join")
     end)
     assert(#failures==0,table.concat(failures,"\n"))
 end

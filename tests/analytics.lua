@@ -268,6 +268,23 @@ return function(A,eq,fire,advance,frames,chat,invites,exportDir)
     A.init(A.db)
     eq(A.lastReceipt.id,closedJob.id,"same-second tie uses the final trade ID")
     eq(A.lastReceipt.adResponse,false,"Trade decision survives follow-up and reload")
+    -- A partial history can contain numbered rows without the matching counters.
+    A.init({})
+    A.setOpen(true)
+    local prior=serve("Earlier Buyer",iron,20,{level=32})
+    A.setOpen(false)
+    A.db.history.counters={}
+    A.init(A.db)
+    A.setOpen(true)
+    local later=serve("Later Buyer",steel,50,{level=45})
+    A.setOpen(false)
+    eq(later.customerID>prior.customerID,true,"distinct customer after counter loss")
+    eq(later.observationID>prior.observationID,true,"distinct observation after counter loss")
+    eq(later.trades[1].id>prior.trades[1].id,true,"distinct trade after counter loss")
+    eq(later.trades[1].interval>prior.trades[1].interval,true,"distinct shop opening after counter loss")
+    local hours=A.exportTable("shop")
+    eq(hours:find(",1,1,20,",1,true)~=nil,true,"old opening keeps its own job and tip")
+    eq(hours:find(",1,1,50,",1,true)~=nil,true,"new opening keeps its own job and tip")
     if arg[3]=="benchmark" then
         A.init({});A.open=false
         local started=os.clock()

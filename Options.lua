@@ -366,11 +366,6 @@ local function messageField(page, key)
     box:SetScript("OnEditFocusLost", function()
         frame:SetBackdropBorderColor(unpack(C.edge))
     end)
-    box:SetScript("OnTextChanged", function(self, userInput)
-        if userInput then
-            ns.db.messages[key] = (self:GetText():gsub("[\r\n]+", " "))
-        end
-    end)
     frame:SetScript("OnMouseDown", function()
         box:SetFocus()
     end)
@@ -836,11 +831,22 @@ local function messageEditor(page,k)
     local preview=note(page,"",true)
     local function paint() preview:SetText("|cffffdc83Preview:|r   "..ns.expand(k,sample)) end
     onRefresh(page,paint)
-    edit:HookScript("OnTextChanged",function() paint() reflow(page) end)
+    edit:SetScript("OnTextChanged",function(self,userInput)
+        -- Selecting the page already refreshes all previews and lays them out together.
+        if not userInput then return end
+        ns.db.messages[k]=(self:GetText():gsub("[\r\n]+"," "))
+        paint()
+        reflow(page)
+    end)
 end
 local function afkControl(page)
     check(page,"Close the shop if I look AFK",ns.db,"afkProtection",1,
         "Close when WoW marks me AFK, including /afk. I’ll open the shop myself when I return.",function() ns.closeIfAFK() end)
+end
+local function minimapControls(page,itemWidth)
+    check(page,"Show minimap button",ns.db,"minimap",1,nil,function(v) if ns.mini then ns.mini:SetShown(v) end end)
+    choice(page,"Minimap button icon",{{"rogue","Pick Lock"},{"wooty","Wooty"}},ns.db,"minimapIcon",1,itemWidth,
+        function() if ns.updateMinimap then ns.updateMinimap() end end)
 end
 local function soundControls(page)
     check(page,"Play a sound for new requests outside instances",ns.db,"sound",1)
@@ -858,8 +864,7 @@ local tourSteps={
     {"Your shop bar",function(page)
         note(page,"Click Open shop to start. The green Close shop button means you’re open. Click the cog for settings or right-click it to hide the bar. /wlp bar brings it back.")
         afkControl(page)
-        check(page,"Show minimap button",ns.db,"minimap",1,nil,function(v) if ns.mini then ns.mini:SetShown(v) end end)
-        choice(page,"Minimap button icon",{{"rogue","Pick Lock"},{"wooty","Wooty"}},ns.db,"minimapIcon",1,94,function() if ns.updateMinimap then ns.updateMinimap() end end)
+        minimapControls(page,94)
     end},
     {"Where to Listen",function(page)
         note(page,"Choose which channels to check for incoming lockpicking requests. Your usual request filters still apply.")
@@ -1312,8 +1317,7 @@ local function general(page)
     end
     onRefresh(page,Options.RefreshBarButton)
     button(page,"Reset position",128,ns.resetBar)
-    check(page,"Show minimap button",ns.db,"minimap",1,nil,function(v) if ns.mini then ns.mini:SetShown(v) end end)
-    choice(page,"Minimap button icon",{{"rogue","Pick Lock"},{"wooty","Wooty"}},ns.db,"minimapIcon",1,92,function() if ns.updateMinimap then ns.updateMinimap() end end)
+    minimapControls(page,92)
     demoButton(page)
     heading(page,"New requests")
     check(page,"Show a new-request popup outside instances",ns.db,"showPopup",1)
