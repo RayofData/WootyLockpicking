@@ -11,9 +11,9 @@ local function listed(s,list)
     end
     return false
 end
-local function inviteKeyword(message,src)
+local function inviteKeyword(s,src)
     if not A.open or src~="WHISPER" or A.db.inviteKeywords=="" then return end
-    return listed(words(message),A.db.inviteKeywords)
+    return listed(s,A.db.inviteKeywords)
 end
 local directOffers={"wts","lfw","selling","my services","tips welcome","tips appreciated","can open your","can pick your",
     "open your boxes","your lockboxes","i can open","i can pick","i can unlock","i open","i pick","bring me","opening your","picking your"}
@@ -48,9 +48,10 @@ A.buyerHelp="Already included: "..table.concat(buyers,", ")
     ..". A question mark or the entire phrase ‘open box’ or ‘open boxes’ also counts. Whispers can omit buyer wording."
 -- Only bind a number to an explicit skill phrase. In particular, "3 boxes"
 -- is a quantity and "level 55 lockbox" names a character level.
+local skillTerms={"lockpicking","lockpick","lockbox","lp","skill"}
 local function numericNeed(message)
+    if not message:find("%d") then return end
     local s=" "..message:gsub("|H.-|h.-|h"," "):lower():gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","").." "
-    local terms={"lockpicking","lockpick","lockbox","lp","skill"}
     for start,digits,stop in s:gmatch("()(%d+)()") do
         local value=tonumber(digits)
         local before=s:sub(1,start-1)
@@ -60,7 +61,7 @@ local function numericNeed(message)
             or after:match("^%s*gold%f[%A]") or after:match("^%s*silver%f[%A]") or after:match("^%s*copper%f[%A]")
             or after:match("^%s*lockboxes%f[%A]") or after:match("^%s*tip%f[%A]")
         if not excluded and value>=1 and value<=300 and not before:match("%w$") then
-            for _,term in ipairs(terms) do
+            for _,term in ipairs(skillTerms) do
                 if after:match("^%+?%s*"..term.."%f[%A]") or
                    (term~="lockbox" and before:match("%f[%a]"..term.."%s*$") and after:match("^%+?[%s%p]")) then return value end
             end
@@ -68,8 +69,9 @@ local function numericNeed(message)
         end
     end
 end
-function A.match(message,source)
-    local s=words(message)
+-- Share the padded words across classifiers. Keep the original for item
+-- links, punctuation, numeric requirements and the separate ad-reply rules.
+local function matchRequest(message,source,s)
     if listed(s,A.db.ban) then return false,"blocked word" end
     local asking=askingForRogue(s)
     if not asking and anyWord(s,sellers) then return false,"advert or sale" end
@@ -90,15 +92,21 @@ function A.match(message,source)
     local intent=direct or (need and (s:match("^ %d+lp $") or s:match("^ %d+ lp $"))) or listed(s,A.db.buy) or message:find("?",1,true) or s==" open box " or s==" open boxes "
     intent=intent or anyWord(s,buyers)
     if not intent then return false,"no buyer wording" end
-    local linked={}
-    for id in message:gmatch("|Hitem:(%d+)") do linked[tonumber(id)]=true end
-    for _,box in ipairs(boxes) do if box.need and linked[box.id] then b=box break end end
-    if not (b and b.need) then
-        for _,box in ipairs(boxes) do if box.need then b=box break end end
+    if b then
+        -- Remember the first known requirement, but a linked item wins.
+        local linked={}
+        for id in message:gmatch("|Hitem:(%d+)") do linked[tonumber(id)]=true end
+        for _,box in ipairs(boxes) do
+            if box.need and linked[box.id] then return true,"customer request",box,boxes,"linked_item" end
+            if box.need and not b.need then b=box end
+        end
+        if b.need then return true,"customer request",b,boxes,"name" end
     end
-    if b and b.need then return true,"customer request",b,boxes,linked[b.id] and "linked_item" or "name" end
     if need then return true,"customer request",{name="Lockbox",need=need,numeric=true},boxes,"numeric" end
     return true,"customer request",b,boxes,"unknown"
+end
+function A.match(message,source)
+    return matchRequest(message,source,words(message))
 end
 local aliases={
     stormwind={"stormwind city","stormwind","sw"},ironforge={"ironforge","if"},darnassus={"darnassus","darn"},
@@ -107,18 +115,21 @@ local aliases={
 }
 local labels={stormwind="Stormwind City",ironforge="Ironforge",darnassus="Darnassus",orgrimmar="Orgrimmar",undercity="Undercity",
     ["thunder bluff"]="Thunder Bluff",shattrath="Shattrath",dalaran="Dalaran",["booty bay"]="Booty Bay",gadgetzan="Gadgetzan"}
+local cityByAlias={}
+for id,list in pairs(aliases) do
+    for _,alias in ipairs(list) do cityByAlias[alias]=id end
+end
 local function cityID(z)
     if not z then return end
     local s=z:lower()
-    for id,list in pairs(aliases) do for _,v in ipairs(list) do if v==s then return id end end end
-    return s
+    return cityByAlias[s] or s
 end
-local function namedCity(message)
-    local s=words(message)
-    local found
+local function cityCandidates()
+    local custom=A.db.cityAliases
+    if not custom or custom=="" then return aliases end
     local candidates={}
     for id,list in pairs(aliases) do candidates[id]=list end
-    for definition in (A.db.cityAliases or ""):gmatch("[^,]+") do
+    for definition in custom:gmatch("[^,]+") do
         local short,full=definition:match("^%s*(.-)%s*=%s*(.-)%s*$")
         if short and short~="" and full~="" then
             short=short:lower()
@@ -130,7 +141,11 @@ local function namedCity(message)
             candidates[canonical]=list
         end
     end
-    for id,list in pairs(candidates) do
+    return candidates
+end
+local function namedCity(s)
+    local found
+    for id,list in pairs(cityCandidates()) do
         for _,v in ipairs(list) do
             -- "if" is also an English word. Only accept that alias in a location phrase or as a direct reply.
             if has(s,v) and (v~="if" or has(s,"in if") or has(s,"at if") or has(s,"if bank") or has(s,"if ah") or s==" if ") then
@@ -172,9 +187,8 @@ end
 -- Only explicit lockpicking offers belong here. An item for sale, a buyer
 -- and a passing mention of a rogue must never become competition records.
 local sightings={}
-local function isOffer(message,name,muted)
+local function isOffer(message,s,name,muted)
     if type(muted)=="table" and muted.message==plainChat(message,name) then return true end
-    local s=words(message)
     if askingForRogue(s) then return end
     local context=serviceMatch(s) or has(s,"pick lock") or has(s,"lp") or s:match(" %d+lp ")
         or pickingContainer(s) or (has(s,"bring me") and anyWord(s,containers))
@@ -203,7 +217,7 @@ end
 local function filterAdvert(_,event,message,name)
     if not A.db or not A.text(message) or event=="CHAT_MSG_WHISPER" or event=="CHAT_MSG_BN_WHISPER" then return false end
     local muted=A.db.advertisers[key(name)]
-    return muted and isOffer(message,name,muted) or false
+    return muted and isOffer(message,words(message),name,muted) or false
 end
 function A.installAdvertFilters()
     local add=(ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
@@ -214,19 +228,17 @@ function A.installAdvertFilters()
 end
 -- Only the city named in the offer belongs in history. A fresh lookup
 -- takes precedence for the alert, and a public channel never implies a city.
-local function advertLocation(message,seen)
-    local zone=namedCity(message)
+local function advertLocation(s,seen)
+    local zone=namedCity(s)
     local current=seen and time()-seen.at<=300 and seen.zone
     local detected=current or zone
     local here=A.zone()
     return zone,here,detected and here and cityID(detected)==cityID(here)
 end
-local function competition(message,name,src)
-    if src=="WHISPER" or src=="BN" then return end
-    local k=key(name)
+local function recordCompetition(message,s,name,src,k)
     local muted=A.db.advertisers[k]
-    if not isOffer(message,name,muted) then return end
-    local zone,_,isLocal=advertLocation(message,sightings[k])
+    if not isOffer(message,s,name,muted) then return end
+    local zone,_,isLocal=advertLocation(s,sightings[k])
     local text=plainChat(message)
     local rows=A.db.history.competition
     rows[#rows+1]={at=time(),name=name,channel=src,message=text,zone=zone,price=advertisedPrice(text)}
@@ -244,8 +256,9 @@ function A.testAdvert(message)
         report("Usage /wlp ad test <message>  ·  Try /wlp ad test Rogue LFW lockpicking in SW")
         return
     end
-    local offer=isOffer(message,sender)
-    local zone,here,isLocal=advertLocation(message)
+    local s=words(message)
+    local offer=isOffer(message,s,sender)
+    local zone,here,isLocal=advertLocation(s)
     local location=isLocal and "Local" or (isLocal==false and "Remote" or "Unknown")
     local mode=A.db.rogueSound
     local targeting=mode=="all" and "All Rogues" or (mode=="local" and "Local Only" or "Off")
@@ -309,15 +322,38 @@ function A.updateFilters(rank)
     end
     return changed
 end
+local function groupUnits()
+    local raid=IsInRaid and IsInRaid()
+    local count=raid and (GetNumGroupMembers() or 0) or (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0)
+    return raid and "raid" or "party",count
+end
 function A.inGroup(k,roster)
     if not k then return end
     if roster then return roster[k] end
-    local raid=IsInRaid and IsInRaid()
-    local count=raid and (GetNumGroupMembers() or 0) or (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0)
+    local prefix,count=groupUnits()
     for i=1,count do
-        local u=(raid and "raid" or "party")..i
+        local u=prefix..i
         if key(A.identity.UnitAddress(u))==k then return u end
     end
+end
+-- A snapshot lasts for one redraw. Only the roster event passes a join callback here.
+function A.groupRoster(onMember)
+    local prefix,count=groupUnits()
+    local roster,complete={},true
+    for i=1,count do
+        local unit=prefix..i
+        local k=key(A.identity.UnitAddress(unit))
+        if not k then
+            complete=false
+        elseif onMember then
+            roster[k]=unit
+            onMember(k)
+        else
+            -- Ordinary redraws must keep A.inGroup's first match if names repeat.
+            roster[k]=roster[k] or unit
+        end
+    end
+    return roster,complete
 end
 local function knownText(value)
     local text=A.text(value)
@@ -438,7 +474,7 @@ function A.markCompetition(row)
     end
     local ads=A.db.history.competition
     ads[#ads+1]={at=r.at,name=row.name,channel=r.source,message=r.message,
-        zone=namedCity(r.message),price=advertisedPrice(r.message)}
+        zone=namedCity(words(r.message)),price=advertisedPrice(r.message)}
     A.db.advertisers[row.key]={name=row.name,message=r.message}
     if A.Options.RefreshAdvertisers then A.Options.RefreshAdvertisers() end
     if A.Options then A.Options.RefreshMarket() end
@@ -859,11 +895,23 @@ function A.previewAdReply(message)
     if not A.db.adReplies then return "Turn on “Recognize whispers after my ads” under Targeting." end
     local last=A.recentAd()
     if not last then return "No ad posted in the last five minutes of this opening." end
-    local ok,reason,b=A.match(message,"WHISPER")
-    local match,q=A.matchAdReply(message,"WHISPER",ok,reason,namedCity(message))
+    local s=words(message)
+    local ok,reason,b=matchRequest(message,"WHISPER",s)
+    local match,q=A.matchAdReply(message,"WHISPER",ok,reason,namedCity(s))
     if not match then return "No ad reply match." end
     return "Ad reply   ·   "
         ..(b and b.name or A.estimateLabel(q)).."   ·   "..A.history.adList(last.id)
+end
+local function setBoxQuantities(message,boxes)
+    if not boxes or #boxes==0 then return end
+    -- Lua pattern classes match individual bytes, so normalize the UTF-8 sign first.
+    local plain=message:lower():gsub("|hitem:.-|h",""):gsub("|h",""):gsub("[%[%]]",""):gsub("×","x")
+    for _,box in ipairs(boxes) do
+        local term=box.name:lower():gsub("(%W)","%%%1")
+        local q=plain:match("(%d+)%s*x%s*"..term) or plain:match("(%d+)%s+"..term)
+            or plain:match(term.."%s*x%s*(%d+)")
+        box.quantity=tonumber(q)
+    end
 end
 local activitySequence=0
 function A.hear(message,name,src,channel,guid,lineID)
@@ -871,14 +919,18 @@ function A.hear(message,name,src,channel,guid,lineID)
     local k=key(name)
     if not k or A.db.blocked[k] or k==key(A.identity.UnitAddress("player")) then return end
     if A.history.duplicate(lineID,time()) then return end
-    if competition(message,name,src) then return end
-    if A.db.advertisers[k] and src~="WHISPER" and src~="BN" then return end
-    local ok,reason,primary,boxes,detected=A.match(message,src)
+    local wording=words(message)
     local direct=src=="WHISPER" or src=="BN"
+    if not direct then
+        -- Muted offers still count. Muted players can still whisper a request.
+        if recordCompetition(message,wording,name,src,k) then return end
+        if A.db.advertisers[k] then return end
+    end
+    local ok,reason,primary,boxes,detected=matchRequest(message,src,wording)
     if not ok and not direct then return end
     local row=A.rows[k]
     local follow=A.open and row and direct
-    local city,ambiguous=namedCity(message)
+    local city,ambiguous=namedCity(wording)
     local adMatch,quantity,ignored=A.matchAdReply(message,src,ok,reason,city)
     -- Excluded messages cannot supply a missing location on an existing card.
     -- Independent lockpicking requests still use the ordinary matching rules.
@@ -887,7 +939,7 @@ function A.hear(message,name,src,channel,guid,lineID)
         return
     end
     if ignored and follow and (activeKeyword(row) or row.adReply) then return end
-    local keyword=not ignored and inviteKeyword(message,src)
+    local keyword=not ignored and inviteKeyword(wording,src)
     if adMatch and not ok then ok=true detected="ad_reply" end
     if keyword and not ok then ok=true detected="keyword" end
     if quantity and primary and primary.numeric then
@@ -897,9 +949,8 @@ function A.hear(message,name,src,channel,guid,lineID)
     end
     if direct and city and (adMatch or keyword or (row and (row.adReply or activeKeyword(row)))) then
         -- A question about the rogue's location is not the sender's location.
-        local phrase=words(message)
-        if anyWord(phrase,{"where","are you in","are u in","you in","u in","you at","u at","your location"})
-            or (message:find("?",1,true) and not anyWord(phrase,{"i am in","i'm in","im in","i am at","i'm at","im at"})) then
+        if anyWord(wording,{"where","are you in","are u in","you in","u in","you at","u at","your location"})
+            or (message:find("?",1,true) and not anyWord(wording,{"i am in","i'm in","im in","i am at","i'm at","im at"})) then
             city=nil
         end
     end
@@ -908,7 +959,6 @@ function A.hear(message,name,src,channel,guid,lineID)
     if follow and not row.request.detached and (activeKeyword(row) or row.request.keywordInvite
         or (keyword and row.request.firstWhisper)) then ok=false end
     if ok and follow and not firstAdWhisper and message~=row.original then
-        local wording=words(message)
         if not anyWord(wording,buyers) and not listed(wording,A.db.buy) and not message:find("?",1,true) then
             ok=false
         end
@@ -920,16 +970,7 @@ function A.hear(message,name,src,channel,guid,lineID)
         if src=="SAY" or src=="YELL" then zone=here
         elseif src=="GENERAL" then zone=(channel or ""):match("%s%-%s(.+)$") end
     end
-    if boxes and #boxes>0 then
-        -- Lua pattern classes match individual bytes, so normalize the UTF-8 sign first.
-        local plain=message:lower():gsub("|hitem:.-|h",""):gsub("|h",""):gsub("[%[%]]",""):gsub("×","x")
-        for _,box in ipairs(boxes) do
-            local term=box.name:lower():gsub("(%W)","%%%1")
-            local q=plain:match("(%d+)%s*x%s*"..term) or plain:match("(%d+)%s+"..term)
-                or plain:match(term.."%s*x%s*(%d+)")
-            box.quantity=tonumber(q)
-        end
-    end
+    setBoxQuantities(message,boxes)
     local rec,rank
     if ok then
         local required=primary and primary.need
@@ -1021,18 +1062,7 @@ for _,event in ipairs({"CHAT_MSG_CHANNEL","CHAT_MSG_SAY","CHAT_MSG_YELL","CHAT_M
 end
 A.register("GROUP_ROSTER_UPDATE",function()
     -- A card may no longer exist when the invite is accepted.
-    local raid=IsInRaid and IsInRaid()
-    local count=raid and (GetNumGroupMembers() or 0) or (GetNumSubgroupMembers and GetNumSubgroupMembers() or 0)
-    local complete=true
-    local roster={}
-    for i=1,count do
-        local unit=(raid and "raid" or "party")..i
-        local k=key(A.identity.UnitAddress(unit))
-        if k then
-            roster[k]=unit
-            A.history.noteJoin(k)
-        else complete=false end
-    end
+    local roster,complete=A.groupRoster(A.history.noteJoin)
     for _,r in pairs(A.rows) do
         local unit=roster[r.key]
         if unit then

@@ -46,6 +46,13 @@ function A.moreRecent(j,prior)
     return j.id>prior.id
 end
 local profileTables={"messages","enabled","route","channels","adChannels","blocked","advertisers","jobs","requests","spots","skipClasses","shopSeconds","personalBoxes"}
+local function validMailUnits(entry)
+    if type(entry)~="table" or type(entry.units)~="table" then return false end
+    for _,unit in ipairs(entry.units) do
+        if type(unit)~="table" then return false end
+    end
+    return true
+end
 -- Check structures used during login before defaults or history updates touch
 -- the saved table. An incomplete mailbox must never look like an empty one.
 function A.profileProblem(saved)
@@ -56,9 +63,11 @@ function A.profileProblem(saved)
     local mail=saved.mail
     if mail~=nil then
         if type(mail)~="table" or type(mail.pending)~="table" or type(mail.orders)~="table" then return "mail" end
+        for _,letter in ipairs(mail.pending) do
+            if not validMailUnits(letter) then return "pending mail" end
+        end
         for _,order in ipairs(mail.orders) do
-            if type(order)~="table" or type(order.units)~="table"
-                or not (A.text(order.key) or A.identity.Key(order.name)) then return "mail orders" end
+            if not validMailUnits(order) or not (A.text(order.key) or A.identity.Key(order.name)) then return "mail orders" end
         end
     end
     for _,job in ipairs(saved.jobs or {}) do
@@ -169,6 +178,7 @@ function A.chatBoxes(message)
         end
     end
     for _,p in ipairs(phrases) do matchName(p[1],p[2]) end
+    if #matches==0 then return matches end
     table.sort(matches,function(a,b) return a[1]<b[1] or a[1]==b[1] and a[2]>b[2] end)
     local boxes,seen,last={}, {},0
     for _,match in ipairs(matches) do

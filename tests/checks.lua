@@ -4,6 +4,7 @@ local base=arg[1] or (tests.."../")
 unpack=table.unpack or unpack
 tinsert=table.insert
 local at=os.time({year=2026,month=12,day=10,hour=12})
+local function advance(seconds) at=at+seconds end
 time=function(t) return t and os.time(t) or at end
 GetTime=time
 date=os.date
@@ -111,8 +112,13 @@ end
 local function fire(ev,...) local obj=frames[ev] if obj then obj.scripts.OnEvent(obj,ev,...) end end
 local checks=0
 local function eq(a,b,msg) assert(a==b,("%s: got %s expected %s"):format(msg,tostring(a),tostring(b))) checks=checks+1 end
+local function runSuite(file,...)
+    local chunk=assert(loadfile(tests..file))
+    local suite=chunk()
+    suite(A,eq,...)
+end
 local function rogueAlerts()
-    assert(loadfile(tests.."rogue_alerts.lua"))()(A,eq,fire,function(n) at=at+n end,chat,invited)
+    runSuite("rogue_alerts.lua",fire,advance,chat,invited)
 end
 if arg[3]=="rogue-alerts" then
     fire("PLAYER_LOGIN")
@@ -121,7 +127,7 @@ if arg[3]=="rogue-alerts" then
     return
 end
 local function adTooltips()
-    assert(loadfile(tests.."ad_tooltips.lua"))()(A,eq,function(n) at=at+n end,objects,chat,tickers[1])
+    runSuite("ad_tooltips.lua",advance,objects,chat,tickers[1])
 end
 if arg[3]=="ad-tooltips" then
     fire("PLAYER_LOGIN")
@@ -131,15 +137,15 @@ if arg[3]=="ad-tooltips" then
 end
 if arg[3]=="cleanup" then
     fire("PLAYER_LOGIN")
-    assert(loadfile(tests.."cleanup.lua"))()(A,eq,fire,function(n) at=at+n end,objects,invited,units)
+    runSuite("cleanup.lua",fire,advance,objects,invited,units)
     print(checks.." total cleanup checks passed")
     return
 end
 if arg[3] and arg[3]:match("^login:") then
     local mode=arg[3]:sub(7)
-    assert(loadfile(tests.."updates.lua"))()(A,eq,fire,objects,chat,invited,mode)
+    runSuite("updates.lua",fire,objects,chat,invited,mode)
     if mode=="fresh" then
-        assert(loadfile(tests.."channels.lua"))()(A,eq,fire,objects,chat,invited,function(n) at=at+n end)
+        runSuite("channels.lua",fire,objects,chat,invited,advance)
     end
     print(mode.." login checks passed ("..checks..")")
     return
@@ -637,7 +643,7 @@ end
 do
     local oldBags,oldGUID,oldLoot=baglist,guid,loot
     guid=nil
-    assert(loadfile(tests.."bag_open.lua"))()(A,eq,fire,bagButton,
+    runSuite("bag_open.lua",fire,bagButton,
         function(t) baglist=t end,function(t) loot=t end)
     baglist,guid,loot=oldBags,oldGUID,oldLoot
     A.bags()
@@ -719,7 +725,7 @@ local sounds={}
 PlaySound=function(id,channel) sounds[#sounds+1]={id,channel}; return true end
 PlaySoundFile=PlaySound
 A.Options.Toggle("general")
-assert(loadfile(tests.."settings.lua"))()(A,eq,clickSetting,findLabel,objects)
+runSuite("settings.lua",clickSetting,findLabel,objects)
 clickSetting("Gold looted")
 eq(A.db.soundID,287276,"saved Forever large coin sound")
 eq(sounds[#sounds][1],287276,"gold looted preview")
@@ -911,7 +917,7 @@ eq(shown.rows[2].qty.txt,"1","Steel quantity")
 receipt.tip=0; A.showSummary(receipt)
 eq(shown.tip.txt,"No tip received","untipped receipt")
 clearBoard()
-assert(loadfile(tests.."receipt.lua"))()(A,eq,fire,function(n) at=at+n end,trade,pick,finish,
+runSuite("receipt.lua",fire,advance,trade,pick,finish,
     function(n) copper=n fire("TRADE_MONEY_CHANGED") end,hear,units,card,invited,tickers[1],objects)
 end
 -- CSV-only customer attributes follow the request into the same completed visit.
@@ -1137,16 +1143,16 @@ A.Options.RefreshBoxGuide()
 eq(steel.data.tips,28833,"late box recalculates prior allocation")
 A.db.personalBoxes,A.db.jobs=personal,jobs
 end
-assert(loadfile(tests.."analytics.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,arg[2])
-assert(loadfile(tests.."upgrade.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,arg[2])
-assert(loadfile(tests.."replies.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
-assert(loadfile(tests.."shop073.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,invited,units,trade,pick,finish,tickers[1])
-assert(loadfile(tests.."beta.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,units)
-assert(loadfile(tests.."worn.lua"))()(A,eq,fire,function(seconds) at=at+seconds end)
-assert(loadfile(tests.."reports081.lua"))()(A,eq,objects)
-assert(loadfile(tests.."release084.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
-assert(loadfile(tests.."market084.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited)
-assert(loadfile(tests.."release085.lua"))()(A,eq,fire,function(seconds) at=at+seconds end,objects,chat,invited,units,tickers)
+runSuite("analytics.lua",fire,advance,objects,chat,invited,arg[2])
+runSuite("upgrade.lua",fire,advance,objects,chat,invited,arg[2])
+runSuite("replies.lua",fire,advance,objects,chat,invited)
+runSuite("shop073.lua",fire,advance,objects,invited,units,trade,pick,finish,tickers[1])
+runSuite("beta.lua",fire,advance,objects,chat,invited,units)
+runSuite("worn.lua",fire,advance)
+runSuite("reports081.lua",objects)
+runSuite("release084.lua",fire,advance,objects,chat,invited)
+runSuite("market084.lua",fire,advance,objects,chat,invited)
+runSuite("release085.lua",fire,advance,objects,chat,invited,units,tickers)
 adTooltips()
 rogueAlerts()
 -- Recheck the class gate when the startup module is loaded again.

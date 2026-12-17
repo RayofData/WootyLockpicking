@@ -238,12 +238,3 @@ function A.marketReport(offers)
     if seen>0 then lines[#lines+1]="Top channel   "..offers.channel end
     return table.concat(lines,"\n"),nextTimeout
 end
-function A.csvRow(values)
-    local out={}
-    for i,v in ipairs(values) do
-        local s=tostring(v)
-        if s:find('["\r\n,]') then s='"'..s:gsub('"','""')..'"' end
-        out[i]=s
-    end
-    return table.concat(out,",")
-end

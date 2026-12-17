@@ -534,10 +534,11 @@ function A.refresh(roster)
     bar.queue:SetText(((collapsed or not A.open) and "Show Jobs (" or "Hide Jobs (")..#display..")")
     if A.demo then bar.queue:SetText("Clear demo") end
     bar.queue:SetEnabled(A.open==true or A.demo~=nil)
-    table.sort(display,function(a,b) return a.sequence>b.sequence end)
     local total=#display
     offset=math.min(offset,math.floor(math.max(0,total-1)/#rows)*#rows)
     local count=(A.demo or (A.open and not collapsed)) and math.min(#rows,total-offset) or 0
+    if count>0 then table.sort(display,function(a,b) return a.sequence>b.sequence end) end
+    if count>1 and not A.demo and not roster then roster=A.groupRoster() end
     local top=65
     for i,r in ipairs(rows) do
         local data=i<=count and display[offset+i]

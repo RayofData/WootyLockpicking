@@ -200,19 +200,31 @@ function H.init()
         adIndex[ad.id]=i
         adopt("ad",ad.id)
     end
+    for _,interval in ipairs(h.intervals) do adopt("interval",interval.id) end
     for _,c in ipairs(h.customers) do
+        adopt("customer",c.id)
         byIdentity[c.key]=c
         if c.guid then byIdentity[c.guid]=c end
     end
     latest={}
-    for _,o in ipairs(h.observations) do latest[o.customer]=o end
+    for _,o in ipairs(h.observations) do
+        adopt("observation",o.id)
+        latest[o.customer]=o
+    end
+    -- Reserve all saved IDs before numbering older trades. A later job may
+    -- already own the next ID if the saved counter is missing or behind.
+    local unnumbered={}
     for _,j in ipairs(db.jobs) do
         adopt("job",j.id)
         jobsByID[j.id]=j
         if j.source~="mail" and not H.canAttribute(j) then markTradeRequest(j) end
         if not j.customerID then customer(j,j,nil) end
-        for _,t in ipairs(j.trades or {}) do if not t.id then t.id=H.id("trade") end end
+        for _,t in ipairs(j.trades or {}) do
+            if t.id then adopt("trade",t.id)
+            else unnumbered[#unnumbered+1]=t end
+        end
     end
+    for _,t in ipairs(unnumbered) do t.id=H.id("trade") end
     for _,r in ipairs(db.requests) do
         adopt("request",r.id)
         if r.outcome=="pending" then r.outcome="unserved" end
