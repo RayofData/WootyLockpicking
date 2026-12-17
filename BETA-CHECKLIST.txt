@@ -82,16 +82,21 @@ QUICK CHECK
 
 7. WHISPER REPLIES AND KEYWORDS
 [ ] Outside instances, open the shop on a profile with whisper detection.
-    Enable Recognize whispers after my ads and popups. Leave Extra reply
-    phrases and Auto-invite keywords empty. Post with AD.
-    Run /wlp reply ive got a one need picked
-    within five minutes. Expect one estimated box and no new card.
-[ ] Have a fresh, unblocked sender of unknown location whisper that exact
-    text. Expect one card, original wording, popup, "1 box · Type unknown"
-    and Ask boxes. No automatic invite, sale, skill estimate, box or tip.
-    Use fresh senders for "I've got a one need picked!", "ive got one need
-    picked" and "have 4 boxes". Expect 1, 1 and 4. Trade chat, "I got a 5",
-    "ive got a one minute wait" and a short reply after five minutes fail.
+    Enable Recognize whispers after my ads. Check the two-minute default,
+    try 1 and 10 minutes, then reload to check persistence. Leave keywords
+    empty. Post an AD. Try /wlp reply I've got a one need picked and expect
+    an estimate of one without a new card.
+[ ] Ask a helper to send "hey", "?", "I got 5", a Steel Lockbox link,
+    "I'm at SW bank" and "thanks". Check one popup and card, latest text,
+    hover history, skill and quantity. No automatic invitation or sale.
+    Continue after expiry. A new sender's "hey" should no longer qualify.
+[ ] Post in a second channel and test the new window. Close and reopen the
+    shop. Verify no old window or whisper text. Check the Requests CSV
+    message column is empty for private requests, including old ones.
+[ ] Left-click ×, then have the helper whisper again. Check one request
+    and the same card history. Right-click × to remove a false positive.
+    Try a generic follow-up, then a genuine request or keyword. Check
+    statistics, previous visits and tips.
 [ ] Enter a distinctive keyword and press Enter. Try "inv, silver fox"
     briefly with a helper. Check "INV please" and "one Silver Fox please".
     "inventory" must not trigger inv. Use an open shop and no recent ad.
@@ -110,7 +115,11 @@ QUICK CHECK
 [ ] Repeat with a new player of unknown location. Expect a decline, then
     a location check. A remote or unresolved player should receive no
     return invitation. Check chat for a location or permission notice.
-[ ] Try another local helper after a whisper and another after an AD.
+[ ] With an active AD, try an incoming invitation before and after a
+    whisper. With automatic decline on, expect the prompt to close even
+    with automatic first invites off. With decline off, leave it untouched.
+    Both cases should show one card and no return invitation. Try a later
+    keyword, decline the outgoing invite and verify no automatic retry.
     Test ordinary known boxes, full party, block list, already invited
     customers and each option off. Close shop and confirm normal invites.
     Check for duplicate requests and protected action messages.

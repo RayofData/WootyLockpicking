@@ -51,6 +51,8 @@ function methods:GetStringWidth()
 end
 function methods:GetStringHeight() return 13*math.ceil(math.max(1,self:GetStringWidth()/math.max(1,self.w))) end
 function methods:SetHeight(n) self.h=n end
+function methods:SetMinMaxValues(low,high) self.low,self.high=low,high end
+function methods:SetValueStep(step) self.step=step end
 function methods:SetWidth(n) self.w=n end
 function methods:GetWidth() return self.w end
 function methods:GetHeight() return self.h end
@@ -144,6 +146,7 @@ end
 if arg[3]=="cleanup" then
     fire("PLAYER_LOGIN")
     runSuite("cleanup.lua",fire,advance,objects,invited,units)
+    runSuite("ad_whispers.lua",fire,advance,objects,invited)
     print(checks.." total cleanup checks passed")
     return
 end
@@ -170,7 +173,8 @@ eq(A.db.raidMark,1,"initial star")
 eq(A.db.markInParty,false,"marker off by default")
 eq(A.db.hideHigh,true,"skill filter on by default")
 eq(A.db.hideAway,true,"city filter on by default")
-eq(A.db.adReplyInvite,true,"ad reply invites on")
+eq(A.db.adReplyMinutes,2,"default ad reply window")
+eq(A.db.adReplyInvite,nil,"old ad invite setting removed")
 eq(A.db.tourDone,true,"first login offered tour")
 eq(A.db.afkProtection,true,"AFK enabled")
 eq(A.db.soundID,5274,"new profiles default to Auction house bell")

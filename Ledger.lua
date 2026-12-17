@@ -58,6 +58,8 @@ function A.record(t,at)
         interval=A.db.history.active,rogueLevel=A.history.playerLevel()}
     table.insert(job.trades,trade)
     A.session[trade]=true
+    local row=A.rows[t.key] or A.hiddenRows[t.key]
+    if row and row.request.job==job.id then A.dismiss(t.key,false,"completed") end
     return job
 end
 local function day(at) return date("%Y-%m-%d",at) end
@@ -184,7 +186,7 @@ function A.marketReport(offers)
     local lines={}
     local cities,hours,weekdays,levels={},{},{},{}
     local invited,converted,closed,high,overlap=0,0,0,0,0
-    local accepted,unaccepted,missed=0,0,0
+    local accepted,unaccepted,missed,adRequests=0,0,0,0
     local now=time()
     local nextTimeout
     for _,r in ipairs(A.db.requests) do
@@ -202,6 +204,7 @@ function A.marketReport(offers)
         if not next(seen) and tonumber(r.need) then seen[tonumber(r.need)]=true end
         for level in pairs(seen) do levels[level]=(levels[level] or 0)+1 end
         if r.shopOpen==false then closed=closed+1 end
+        if r.adReply then adRequests=adRequests+1 end
         if r.above then high=high+1 end
         if r.shopOpen==false and r.above then overlap=overlap+1 end
         if r.invited then
@@ -233,7 +236,7 @@ function A.marketReport(offers)
         if job.adResponse then replies=replies+1 earned=earned+job.tip end
     end
     lines[#lines+1]="\nMy ads   "..#h.ads.."     Jobs marked as responses   "..replies
-    lines[#lines+1]="Tips from ad responses   "..A.money(earned)
+    lines[#lines+1]="Ad reply requests   "..adRequests.."     Tips from ad responses   "..A.money(earned)
     lines[#lines+1]="\nOther lockpicking ads   "..#h.competition.."     Advertisers   "..seen
     if seen>0 then lines[#lines+1]="Top channel   "..offers.channel end
     return table.concat(lines,"\n"),nextTimeout

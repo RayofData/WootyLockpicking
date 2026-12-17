@@ -37,6 +37,7 @@ return function(A,eq,fire,advance,objects,invited,units)
     for _,rule in ipairs({"ban","adReplyIgnore"}) do
         check(rule.." follow-up",function(n)
             A.db[rule]="no thanks"
+            A.db.inviteKeywords="inv"
             ad()
             local r=whisper("inv")
             whisper("no thanks in SW")
@@ -64,6 +65,7 @@ return function(A,eq,fire,advance,objects,invited,units)
     end)
     for _,src in ipairs({"WHISPER","BN"}) do
         check(src.." disabled",function(n)
+            A.db.inviteKeywords="inv"
             ad()
             A.hear("inv",name,src)
             A.db.channels[src]=false
@@ -87,6 +89,7 @@ return function(A,eq,fire,advance,objects,invited,units)
     end)
     for _,reject in ipairs({false,true}) do
         check(reject and "rejected lookup race" or "grouped lookup race",function(n)
+            A.db.inviteKeywords="inv"
             ad()
             local queries,attempts=0,0
             C_FriendList={SendWho=function() queries=queries+1 end}
@@ -110,7 +113,6 @@ return function(A,eq,fire,advance,objects,invited,units)
         end)
     end
     check("manual lookup",function(n)
-        A.db.adReplyInvite=false
         ad()
         whisper("inv")
         inviteClick()
@@ -118,7 +120,6 @@ return function(A,eq,fire,advance,objects,invited,units)
         eq(#invited,n+1,"manual lookup still invites once")
     end)
     check("external invite during lookup",function(n)
-        A.db.adReplyInvite=false
         ad()
         whisper("inv")
         inviteClick()
@@ -135,20 +136,22 @@ return function(A,eq,fire,advance,objects,invited,units)
         result()
         eq(#invited,n+1,"outside invite consumes a pending manual retry too")
     end)
-    check("original send boundary",function(n)
+    check("keyword boundary independent of advertisement",function(n)
+        A.db.inviteKeywords="inv"
         local first=ad()
         whisper("inv")
         advance(300) ad()
         whisper("in SW")
-        eq(#invited,n+1,"original send still eligible at five minutes")
+        eq(#invited,n+1,"original keyword still eligible at five minutes")
         eq(A.rows[key].adReply,first.id,"later post cannot change credit")
     end)
     check("expired reply",function(n)
-        ad() advance(290) whisper("inv")
+        ad() advance(110) whisper("inv")
         advance(11) ad() result()
         eq(#invited,n,"new advertisement cannot renew old reply")
     end)
     check("closed opening",function(n)
+        A.db.inviteKeywords="inv"
         ad() whisper("inv")
         A.setOpen(false) advance(40) A.setOpen(true)
         ad() result()

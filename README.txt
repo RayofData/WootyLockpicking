@@ -104,9 +104,12 @@ Bluff shows the bar and preserves your open or closed state. Leaving one of
 these capitals while open offers Close shop and Keep open. Closing keeps
 the bar visible. If the bar is locked by combat, it can appear after combat.
 
-On a customer card, left-click × to dismiss and keep the request. Right-click
-× to remove the current false match from Requests CSV, Market and Shop Hours.
-The same player can send another request immediately after a correction.
+On a customer card, left-click × to hide it. The next eligible whisper
+restores the same active request, including its estimates and invitation
+status. Right-click × to remove a false positive from Requests CSV, Market
+and Shop Hours. Generic whispers from that player stay off the board until
+the current window ends or you post again. An explicit lockpicking request
+or a configured invitation keyword can start a new request immediately.
 Shift-left-click × to block the sender's requests, popups and invitations
 in this addon. This leaves ordinary WoW chat and your ignore list alone.
 Use Targeting > Block list > × to unblock someone.
@@ -117,36 +120,37 @@ that seller are hidden in WoW chat and silent. Enabled channels still
 record offers for Market and Competition CSV. Their public posts do not
 trigger jobs, but direct whispers still work. Use Targeting > Muted
 advertisers > × to unmute. This is separate from your block list.
-A dismissed invitation stays linked to the customer for up to
+A hidden invitation stays linked to the customer for up to
 15 minutes in this session. A qualifying trade then updates the same request
 to completed. Their invitation status is retained separately.
 
 ADVERTISEMENT REPLIES
-For five minutes after a recorded send in this shop opening,
-whispers like "I got 5", "I have two", "3 here", "inv", "how much?",
-"still available?" and "where are you?" can start a request. Short replies
-only match in enabled whisper channels, including resolved Battle.net
-whispers. Ordinary lockpicking requests work as before. Use /wlp reply I got 5
-to preview the current match and ad list without contacting anyone, adding a
-job or writing a request. /wlp test still checks a normal public request.
+In Targeting, Recognize whispers after my ads starts a shared response
+window after each successful AD send, whichever channel you use. The default
+is two minutes. Choose 1 to 10 minutes with the slider. Changing it measures
+from the original send. Closing the shop ends the window.
 
-"ive got a one need picked" and "I've got a one need picked!" each mean
-one box of unknown type. The customer's original wording stays on the card.
-An eligible ad reply brings up the job board, including a collapsed board.
-Inside instances, the existing popup and sound restrictions still apply.
-In Targeting > Advertisement Replies you can turn detection off and set
-extra or ignored phrases. The five-minute window is fixed. Use commas
-between phrases and press Enter. Ignore takes priority over extra phrases.
-A normal box request can still qualify on its own. Short replies can be
-unrelated to lockpicking, so review the original text on the card.
+Every eligible whisper, even "hey" or "?", creates or updates a customer
+card during this window. This includes Battle.net whispers that resolve
+to one eligible character. Use Ignore in ad replies for phrases to skip.
+Separate them with commas and press Enter. Ordinary requests still work
+independently. Try /wlp reply I got 5 to preview detection and the ad list
+without adding a request. /wlp test still checks a public request.
 
-The card and popup show "5 boxes · Type unknown" and keep Ask boxes until
-you learn the type or skill. Only confirmed trades add to boxes and tips.
-Automatically invite local ad replies starts ON and has its own checkbox.
-It sends at most one automatic invitation per card, even for an unknown type,
-once a recent matching location is available. A known requirement still
-needs a sufficient skill. A question about your location does not establish
-the buyer's location. A closed shop stays silent.
+Replies from an active customer keep updating one card after the window
+ends. The board remembers estimates such as "I got 5" or "I have two",
+linked boxes and known locations. A question about your location does
+not establish theirs. Only confirmed trades add to box and tip totals.
+Ask boxes stays available until you know the type or required skill.
+
+Hover over the latest whisper to read up to 12 incoming messages in order.
+This conversation stays in memory until the request ends or the shop
+closes. Hiding the card keeps the conversation. An eligible reply reveals
+the board, including a collapsed board. Instance restrictions still apply.
+
+Only a configured Auto-invite keyword can trigger an automatic invitation
+for an ad reply, even with a known box and a verified local customer.
+You can always use Invite yourself once the normal checks pass.
 
 On the first completed pick, an ad response credits the last eligible
 advert before contact. The Sales CSV lists this send and others up to
@@ -164,19 +168,23 @@ this addon's AD menu are recorded. Existing jobs keep their previous marks.
 
 INVITATIONS AND JOB HISTORY
 Ordinary first invitations default to manual. To enable them, use
-Targeting > Automatically send the first invite. This setting is independent
-of Automatically invite local ad replies.
+Targeting > Automatically send the first invite. This applies to ordinary
+requests from local customers with a known requirement within your skill.
 There are no automatic reinvites.
 When the game reports that someone is already grouped, their card displays
 Already grouped. The enabled group message is whispered once per queue card.
 The Invite button becomes available for a manual retry. A normal pending
 invitation still displays Invited for 30 seconds.
 
-To use decline-and-invite, enable both Automatically send the first invite
-and Decline a customer's invite under Targeting. With the shop open, a
-normal party invitation can be the first contact. No AD or whisper is
-required. A friend's invitation can also be declined. Turn the option off
-before joining friends if you want to accept their invitations normally.
+During the ad response window, an ordinary incoming party invitation can
+create a card without a whisper. Decline incoming customer invitations
+controls whether the addon declines the prompt. Neither choice sends an
+invitation back. A later whisper with a matching keyword can still qualify.
+
+Outside the window, enable both Decline incoming customer invitations
+and Automatically send the first invite to decline a party invitation and
+invite an eligible local player back. This can include friends even without
+an ad or whisper. Turn off automatic decline to accept invitations yourself.
 
 Known distant players, blocked customers, full groups, combat, role and
 quest-session prompts and previous invitation attempts are excluded.
@@ -194,12 +202,13 @@ words can spam unrelated players with invites. Choose a distinctive phrase.
 With the shop open and Whispers enabled, keywords work without an ad and
 independently of either automatic invite checkbox. Blocked customers, ban
 words, ignored reply phrases, class and skill restrictions still apply.
-An unknown location triggers a /who lookup. A different city gives you a
-local chat notice. Only a matching location within five minutes of the
-keyword can trigger the invite. Repeated keywords reuse the same card.
+The card appears before the location check. An unknown location triggers
+a /who lookup. A different city gives you a local chat notice. Only a
+matching location within five minutes of the keyword can trigger the
+invite. Repeated keywords reuse the same card.
 
 Sending a keyword invite saves the customer in Business history even before
-a trade. A decline, group departure, dismissal or 15 minutes without service
+a trade. A decline, group departure or 15 minutes without service
 counts as missed in Market. A qualifying trade during the same contact can
 still change the outcome to completed. Only actual trades add boxes or tips.
 
@@ -232,8 +241,9 @@ top center. The bar and popup remember their positions independently.
 RUN A JOB
 1. A request shows a name, character level, location and box requirement.
    A question mark means the client has not supplied that information.
-   The newest request or reply is on top. Each card shows the original request,
-   latest whisper, box icon and age since the first request (59s, then 1m).
+   The newest request or reply is on top. Each card shows the latest
+   whisper, any original public request, a box icon and the time since
+   first contact (59s, then 1m). Hover over the message for earlier whispers.
    Ask boxes is visible on the card and popup until the customer names or links
    a recognized box or gives an explicit skill requirement. A quantity alone keeps the button available.
    Click Whisper to send your configured offer. After a successful send,
@@ -244,7 +254,7 @@ RUN A JOB
    When that player is your target, click Open trade to request a trade.
    Changing targets restores Target. The customer must be in range.
    Invites require a recent matching city or zone. Ordinary automatic invites
-   also require a known box within your skill. A local ad reply can be invited
+   also require a known box within your skill. Keyword invites can work
    before the customer names their box.
    A sent invitation changes Invite to Invited. After 30 seconds, Invite is
    available again. Joining changes it to In Party or In Raid. A failed
@@ -442,14 +452,13 @@ Business
                   location, skill, timestamp and text.
 
 Market
-  Requests        Matching chat message, channel, shop status, box needs,
-                  location, filter, outcome and invite_status. The filter
-                  column shows the last reason the card was hidden, such as
-                  Above skill or Elsewhere. None means no filter was applied.
-                  Sender and job identifiers
-                  are omitted. Player links and direct sender-name matches
-                  are masked. Free text may still contain identifying details.
-                  Check it before sharing, especially if whispers are enabled.
+  Requests        Channel, shop status, box needs, location, filter, outcome,
+                  invite_status and message. The filter shows the last reason
+                  the card was hidden, such as Above skill or Elsewhere.
+                  None means no filter was applied. Sender and job identifiers
+                  are omitted. Private message fields stay blank, including
+                  for older records. Public text masks player links and direct
+                  sender-name matches. Review it before sharing.
   Competition     Advertiser, text, channel, time, price and location
                   when recognized. The wording indicates an offer. The actual class
                   and price charged may differ. The verbatim advert can mention

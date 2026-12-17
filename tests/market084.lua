@@ -56,11 +56,15 @@ return function(A,eq,fire,advance,objects,chat,invites)
     eq(#chat,n+3,"sends at 30")
     eq(chat[#chat][3],5,"new destination used")
     local originalSend=C_ChatInfo.SendChatMessage
+    local last=A.recentAd()
+    advance(1)
     C_ChatInfo.SendChatMessage=function() return false end
     choices.Yell.post()
+    eq(A.recentAd(),last,"declined send preserves original window")
     eq(choices.Yell.ready(),true,"rejected dispatch has no cooldown")
     C_ChatInfo.SendChatMessage=originalSend
     choices.Yell.post()
+    eq(A.recentAd().channel,"YELL","actual Yell starts a new window")
     eq(choices.Yell.ready(),false,"successful retry starts cooldown")
     MenuUtil=nil
     A.adMenu()

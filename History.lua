@@ -62,6 +62,7 @@ local function customer(record, observed, at)
     if guid and not guid:match("^Player%-") then guid=nil end
     local c=(guid and byIdentity[guid]) or byIdentity[key]
     if c and guid and c.guid and c.guid~=guid then c=nil end
+    local created=not c
     if not c then
         c={id=H.id("customer"),key=key,name=record.name or observed.name}
         data.customers[#data.customers+1]=c
@@ -84,6 +85,7 @@ local function customer(record, observed, at)
     if not record.observationID and prior and ((at==nil and hasVisitEvidence) or at==record.first) then
         record.observationID=prior.id
     end
+    if created then return c end
 end
 
 -- An ad ID captures send order even when a whisper and multiple sends
@@ -287,7 +289,13 @@ local function expire(p,at,served)
 end
 function H.prune(now)
     for key,p in pairs(pending) do
-        if now>p.untilTime then expire(p,p.untilTime) pending[key]=nil end
+        if now>p.untilTime then
+            local row=A.rows[key] or A.hiddenRows[key]
+            if not row or A.requestExpired(row,now) then
+                expire(p,p.untilTime)
+                pending[key]=nil
+            end
+        end
     end
     for key,r in pairs(watching) do if now-r.invitedAt>900 then watching[key]=nil end end
     for id,untilTime in pairs(delivered) do if now>untilTime then delivered[id]=nil end end
@@ -299,12 +307,13 @@ function H.duplicate(id,now)
     return false
 end
 
-function H.saveTypes(r,boxes)
+function H.saveTypes(r,boxes,private)
     if not boxes or #boxes==0 then return end
     local types={}
     for _,b in ipairs(boxes) do
         local record={id=b.id,quantity=b.quantity}
-        if not A.catalogName(b.id) then record.name=b.name record.need=b.need end
+        -- Bracketed whisper text can look like an unknown item name.
+        if not private and not A.catalogName(b.id) then record.name=b.name record.need=b.need end
         types[#types+1]=record
     end
     r.types=types
@@ -319,6 +328,26 @@ function H.requested(r)
     return out
 end
 
+-- A reply enriches the same pending contact, including a public-first request.
+-- Keep the first send snapshot separate from the last activity deadline.
+function H.contact(key,r,at,reply,quantity)
+    local p=pending[key]
+    if not p or p.requests[#p.requests]~=r then return end
+    if not p.firstWhisper then
+        p.firstWhisper=at
+        local ad=reply and H.openingAd()
+        p.anchor=ad and ad.id or anchorAt(at)
+        p.reply=reply and p.anchor~=0 or false
+        if p.reply then A.Options.RefreshMarket() end
+    end
+    p.quantity=quantity or p.quantity
+    p.untilTime=at+900
+    r.quantity=p.quantity
+    r.adReply=(not p.tradeRequest and p.reply) and p.anchor or nil
+    r.firstWhisper=p.firstWhisper
+    r.adAnchor=p.anchor
+end
+
 function H.newRequest(key,source,at,need,detected,boxes,zone,above,away,reply,quantity)
     if A.open then H.interval(true) end
     local h=A.db.history
@@ -326,27 +355,23 @@ function H.newRequest(key,source,at,need,detected,boxes,zone,above,away,reply,qu
         rogueLevel=level(),interval=h.active,need=need,detection=detected,zone=zone,
         above=above,away=away,outcome="pending"}
     if missed(r) then r.outcome="missed" end
-    H.saveTypes(r,boxes)
+    H.saveTypes(r,boxes,isWhisper(r))
     A.db.requests[#A.db.requests+1]=r
     A.Options.RefreshMarket()
     local p=pending[key]
     if p and at>p.untilTime then expire(p,p.untilTime) p=nil end
     if not p then p={requests={}} pending[key]=p end
-    if tradeSource(source) then p.tradeRequest=true end
-    if source=="WHISPER" or source=="BN" or source=="PARTY_INVITE" then
-        if not p.firstWhisper then
-            p.firstWhisper=at
-            p.anchor=anchorAt(at)
-            p.reply=reply and p.anchor~=0 or false
-        end
-        if quantity then p.quantity=quantity end
+    if A.open and not A.rows[key] and not A.hiddenRows[key] then
+        -- A missed or ended request can still be in the matching history.
+        -- Never inherit its estimate or first contact on a new board entry.
+        p.firstWhisper,p.anchor,p.reply,p.quantity=nil,nil,nil,nil
     end
-    r.quantity=p.quantity
-    r.adReply=(not p.tradeRequest and p.reply) and p.anchor or nil
-    r.firstWhisper=p.firstWhisper
-    r.adAnchor=p.anchor
+    if tradeSource(source) then p.tradeRequest=true end
     p.untilTime=at+900
     p.requests[#p.requests+1]=r
+    if isWhisper(r) or source=="PARTY_INVITE" or p.firstWhisper then
+        H.contact(key,r,at,reply,quantity)
+    end
     return r
 end
 
@@ -367,7 +392,8 @@ function H.noteInvite(key,r,keywordCustomer)
     r.outcomeAt=now
     if keywordCustomer then
         r.keywordInvite=true
-        customer(r,keywordCustomer,now)
+        local created=customer(r,keywordCustomer,now)
+        if created and p then p.newCustomer=created end
     end
     watching[key]=r
     A.Options.RefreshMarket()
@@ -390,24 +416,43 @@ function H.noteInviteFailed(key)
         A.Options.RefreshMarket()
     end
 end
+-- A keyword invite may have created a profile before the first sale.
+-- Remove it only if this pending contact created it and nobody else uses it.
+local function removeUnusedCustomer(c)
+    for _,j in ipairs(A.db.jobs) do if j.customerID==c.id then return end end
+    for _,r in ipairs(A.db.requests) do if r.customerID==c.id then return end end
+    local h=A.db.history
+    for i=#h.observations,1,-1 do
+        if h.observations[i].customer==c.id then table.remove(h.observations,i) end
+    end
+    latest[c.id]=nil
+    for k,v in pairs(byIdentity) do if v==c then byIdentity[k]=nil end end
+    for i=#h.customers,1,-1 do
+        if h.customers[i]==c then table.remove(h.customers,i) break end
+    end
+end
 -- Remove only the selected request. Other requests and completed sales
 -- are independent, even for a repeat customer with the same name.
 function H.falsePositive(key,r)
-    if not r or r.detached or r.job then return end
+    if not r or not r.id or r.detached or r.job then return end
     r.detached=true
-    A.Options.RefreshMarket()
-    if watching[key]==r then watching[key]=nil end
+    local function sameRequest(other)
+        return other and not other.job and other.id==r.id
+    end
+    if sameRequest(watching[key]) then watching[key]=nil end
     local rows=A.db.requests
     for i=#rows,1,-1 do
-        if rows[i]==r then table.remove(rows,i) break end
+        if sameRequest(rows[i]) then table.remove(rows,i) end
     end
+    A.Options.RefreshMarket()
     local p=pending[key]
     if not p then return end
     local found=false
     for i=#p.requests,1,-1 do
-        if p.requests[i]==r then table.remove(p.requests,i) found=true break end
+        if sameRequest(p.requests[i]) then table.remove(p.requests,i) found=true end
     end
     if not found then return end
+    if p.newCustomer and p.newCustomer.id==r.customerID then removeUnusedCustomer(p.newCustomer) end
     local last=p.requests[#p.requests]
     if not last then pending[key]=nil return end
     p.firstWhisper=last.firstWhisper
@@ -505,6 +550,7 @@ function H.ad(channel,variant,message,destination,label)
         H.opening.channels[destination or name]={label=name,ad=ad}
         H.opening.firstAdID=H.opening.firstAdID or ad.id
         H.opening.last=ad
+        H.opening.suppressed=nil
     end
     return ad
 end
@@ -569,9 +615,7 @@ function H.clear(section)
         end
         db.requests={} h.competition={}
         pending,delivered,watching={},{},{}
-        for _,row in pairs(A.rows) do
-            row.request={at=row.at,source=row.source,detached=true}
-        end
+        A.clearRequestCards()
         if A.trade then A.trade.request=nil end
     elseif section=="boxes" then
         db.personalBoxes={}

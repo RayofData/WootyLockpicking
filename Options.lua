@@ -251,7 +251,7 @@ local function check(page, title, tbl, key, fraction, hint, onChange)
     return frame
 end
 
-local function slider(page, title, tbl, key, low, high, step, fraction, onChange)
+local function slider(page, title, tbl, key, low, high, step, fraction, onChange, formatValue)
     local frame = CreateFrame("Frame", nil, page.frame)
     local label = text(frame, "GameFontHighlightSmall", C.dim[1], C.dim[2], C.dim[3])
     label:SetPoint("TOPLEFT", 0, 0)
@@ -276,10 +276,11 @@ local function slider(page, title, tbl, key, low, high, step, fraction, onChange
     end
 
     local pattern = step < 1 and "%.2f" or "%d"
+    local function display(n) return formatValue and formatValue(n) or string.format(pattern,n) end
     local loading = false
     bar:SetScript("OnValueChanged", function(_, raw)
         local snapped = math.floor(raw / step + 0.5) * step
-        value:SetText(string.format(pattern, snapped))
+        value:SetText(display(snapped))
         if loading or tbl[key] == snapped then
             return
         end
@@ -290,9 +291,9 @@ local function slider(page, title, tbl, key, low, high, step, fraction, onChange
     end)
 
     label:SetWordWrap(true)
-    frame.minWidth = function() return measure("GameFontHighlightSmall", title) + measure("GameFontHighlightSmall", string.format(pattern, high)) + 14 end
+    frame.minWidth = function() return measure("GameFontHighlightSmall", title) + measure("GameFontHighlightSmall", display(high)) + 14 end
     frame.measure = function(width)
-        local valueWidth, valueHeight = measure("GameFontHighlightSmall", string.format(pattern, high))
+        local valueWidth, valueHeight = measure("GameFontHighlightSmall", display(high))
         label:SetWidth(math.max(20, width - valueWidth - 12))
         return math.max(36, math.max(wrappedHeight(label), valueHeight) + 22)
     end
@@ -300,7 +301,7 @@ local function slider(page, title, tbl, key, low, high, step, fraction, onChange
     onRefresh(page, function()
         loading = true
         bar:SetValue(tbl[key] or low)
-        value:SetText(string.format(pattern, tbl[key] or low))
+        value:SetText(display(tbl[key] or low))
         loading = false
     end)
     return frame
@@ -633,35 +634,30 @@ local function buildTargeting(page)
     check(page,"Ignore customers known to be in another city",db,"hideAway",1,
         "Uses a recent location. Customers with an unknown location stay on the board.",ns.refresh)
     note(page,"Hidden requests stay in demand statistics and Requests CSV. They do not trigger a popup, sound or invite.",true)
-    local function cancelWaits(adOnly)
-        return function(enabled)
-            if enabled then return end
-            for _,row in pairs(ns.rows) do
-                if row.waiting and not row.manualWait and (row.adReply~=nil)==adOnly then
-                    row.waiting=nil row.status=nil
-                end
+    local function cancelWaits(enabled)
+        if enabled then return end
+        for _,row in pairs(ns.rows) do
+            if row.waiting and not row.manualWait and not row.keyword then
+                row.waiting=nil row.status=nil
             end
-            ns.refresh()
         end
+        ns.refresh()
     end
     heading(page,"Advertisement Replies")
     check(page,"Recognize whispers after my ads",db,"adReplies",1,
-        "For five minutes after posting an ad, matching whispers open the job board. When closed, the shop silently counts direct lockpicking requests as missed.",cancelWaits(true))
+        "Every eligible whisper creates or updates a card during the response window. Each successful ad restarts it. The default is two minutes. Closing the shop ends the window.")
     note(page,ns.replyHelp,true)
-    check(page,"Automatically invite local ad replies",db,"adReplyInvite",1,
-        "Send one invite when the customer’s location matches yours, even if you don’t know the box type. This works independently of ordinary invites.",cancelWaits(true))
-    note(page,"Separate phrases with commas and press Enter. Ignored phrases take priority for ad matching.",true)
-    field(page,"Extra reply phrases",1,function() return db.adReplyExtra end,function(s) db.adReplyExtra=s end)
+    slider(page,"Advertisement response window",db,"adReplyMinutes",1,10,1,1,ns.recentAd,ns.replyDuration)
     field(page,"Ignore in ad replies",1,function() return db.adReplyIgnore end,function(s) db.adReplyIgnore=s end)
-    note(page,"After posting, test with /wlp reply I got 5. Right-click × to remove a false match from your statistics.",true)
+    note(page,"Separate ignored phrases with commas and press Enter. Test with /wlp reply I got 5. Hover over the latest whisper for temporary conversation history. Left-click × to hide a card or right-click to remove a false match.",true)
     heading(page,"Invites and the waiting list")
     field(page,"Auto-invite keywords",1,function() return db.inviteKeywords end,function(s) db.inviteKeywords=s end)
     note(page,"Separate entries with commas and press Enter. Leave blank to disable. Each whole word or phrase matches anywhere in a regular whisper, ignoring case. For example, ‘inv’ matches ‘INV please’ but skips ‘inventory’.",true)
     note(page,"|cffff6961Warning! Common words can spam people with unwanted invites.|r Use a distinctive phrase. With the shop open and Whispers on, keywords work independently of ads and other invite switches. An unknown location triggers a lookup. Only local customers get an invite.")
     check(page,"Automatically send the first invite",db,"autoInvite",1,
-        "For ordinary requests, only local customers with a known box within your skill qualify. Ad replies have their own switch above. No automatic retries.",cancelWaits(false))
-    check(page,"Decline a customer’s invite and send my own first invite",db,"reverseInvite",1,
-        "With the shop open and automatic first invites on, this can decline ordinary party invites even without a whisper or AD. This includes friends. If the location is unknown, it checks after declining. Only local players get an invite back.")
+        "For ordinary requests, only local customers with a known box within your skill qualify. Ad replies require a keyword. No automatic retries.",cancelWaits)
+    check(page,"Decline incoming customer invitations",db,"reverseInvite",1,
+        "During the response window, party invites create cards. This switch declines them without inviting back. Outside the window, enable automatic first invites too to decline and invite eligible local players back. This can include friends.")
     check(page,"Convert a full party to a raid when I lead it",db,"useRaid",1,
         "|cffff6961Warning! Most quests cannot be completed in a raid. Group messages will go to raid chat. Only the party leader can convert the group.|r")
     note(page,"Invited lasts 30 seconds. Click Invite again yourself to retry. Up to ten customers can wait when the party is full. Invites require a recent matching city or zone.",true)
@@ -868,8 +864,8 @@ local tourSteps={
         check(page,"Hide requests above my Lockpicking skill",ns.db,"hideHigh",1,nil,ns.refresh)
         check(page,"Ignore customers known to be in another city",ns.db,"hideAway",1,nil,ns.refresh)
         check(page,"Recognize whispers after my ads",ns.db,"adReplies",1)
-        check(page,"Automatically invite local ad replies",ns.db,"adReplyInvite",1,
-            "A local reply like “I got 5” can receive one invite within five minutes of your advert.")
+        note(page,"Each ad starts a response window of two minutes by default. Every eligible whisper creates or updates a customer card. Adjust the duration in Targeting.")
+        note(page,"Only Auto-invite keywords can trigger invites for ad replies. Keywords also work without an ad. The card appears before the location check.")
         check(page,"Automatically send the first invite",ns.db,"autoInvite",1,
             "For ordinary requests with a known local customer and a box within your skill. No automatic retries.")
     end},
@@ -887,14 +883,14 @@ local tourSteps={
         note(page,"Customize the rest of your replies and their chat destinations in Messages.",true)
     end},
     {"The job board",function(page)
-        note(page,"The newest requests appear first. Each card shows the customer’s message, how long they’ve waited and any known level, location and box details.")
+        note(page,"Newest requests appear first. Hover over the latest whisper for earlier messages. Private conversations stay in memory only until the request ends or the shop closes.")
         heading(page,"Respond to a customer")
         note(page,UI.AccentText("Ask boxes").."   Ask what they have. This appears only when you don’t know the box type or required skill.")
         note(page,UI.AccentText("Whisper").."   Send your offer once. Click Whispered to type a follow-up.")
         note(page,UI.AccentText("Invite").."   Send a group invitation. If the city is unknown, the addon checks their location first. Invited means you’ve already sent one.")
         note(page,UI.AccentText("Target").."   Select a nearby customer. Once targeted, click Open trade to start a trade in range.")
         heading(page,"Manage the list")
-        note(page,"Click × to dismiss. Right-click × to remove a false match. Shift-left-click blocks the customer. Shift-right-click moves a public or guild advert to Competition.")
+        note(page,"Left-click × to hide until the next whisper. Right-click × to remove a false positive. Shift-left-click blocks the customer. Shift-right-click moves a public or guild advert to Competition.")
         heading(page,"Try the board")
         demoButton(page)
     end},
@@ -1016,7 +1012,7 @@ local function confirmClear(section)
 end
 local sections={
     {"business","Business",ns.report,"Trades within five minutes with one customer count as one job. Mail counts from the first unlock through the final return."},
-    {"market","Market",ns.marketReport,"Each post counts. Requests omit the sender. Offers are inferred from lockpicking ads on enabled public and guild channels."},
+    {"market","Market",ns.marketReport,"Public posts count separately. Follow-up whispers update one request. Requests CSV omits sender names and private messages."},
     {"boxes","My Boxes",ns.personalReport,"Lockboxes, junkboxes, footlockers and fishing chests. Unlocking and opening count separately."},
     {"pockets","Pickpocketing",ns.pocketReport,"Only collected loot from Pick Pocket counts. Vendor values exclude items whose prices are unknown."},
 }
