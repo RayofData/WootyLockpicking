@@ -147,6 +147,7 @@ if arg[3]=="cleanup" then
     fire("PLAYER_LOGIN")
     runSuite("cleanup.lua",fire,advance,objects,invited,units)
     runSuite("ad_whispers.lua",fire,advance,objects,invited)
+    runSuite("customer_requests.lua",fire,advance,invited,units)
     print(checks.." total cleanup checks passed")
     return
 end

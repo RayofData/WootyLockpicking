@@ -25,19 +25,23 @@ local serviceRoots={"lockpick","lockbox","junkbox","lock pick","lock box"}
 local serviceWords={"unlock","unlocked"}
 local actions={"open","opening","pick"}
 local containers={"box","boxes","chest"}
+local recruitment={"raid","raids","raiding","guild","guilds","group","groups","grouping","recruit","recruitment","lfg"}
 local function anyWord(s,list)
     for _,phrase in ipairs(list) do if has(s,phrase) then return true end end
     return false
 end
+-- Keep the first result for offer and request detection. The second requires
+-- a container for generic wording such as "unlock".
 local function serviceMatch(s)
-    for _,root in ipairs(serviceRoots) do if s:find(" "..root,1,true) then return true end end
-    return anyWord(s,serviceWords) or (anyWord(s,actions) and anyWord(s,containers))
+    for _,root in ipairs(serviceRoots) do if s:find(" "..root,1,true) then return true,true end end
+    local unlock=anyWord(s,serviceWords)
+    local container=(unlock or anyWord(s,actions)) and anyWord(s,containers)
+    return unlock or container,container
 end
 local function pickingContainer(s)
     return (has(s,"picking") or has(s,"unlocking")) and anyWord(s,containers)
 end
--- "Opening boxes" can describe the service a customer wants. This only
--- resolves intent. A.match still requires a lockpicking service.
+-- "Opening boxes" can describe the service a customer wants.
 local function askingForRogue(s)
     return (has(s,"any rogue") or has(s,"any rogues")) and not anyWord(s,directOffers)
 end
@@ -87,9 +91,17 @@ local function matchRequest(message,source,s)
     local lpContext=has(s,"lp") or message:lower():match("%d%s*lp%f[%A]")
     local lpAsk=direct and has(s,"lp") and (s==" lp " or message:find("?",1,true)
         or anyWord(s,buyers) or anyWord(s,{"doing lp","lp available","still lp"}))
-    local service=b or lpAsk or serviceMatch(s) or (asking and pickingContainer(s))
+    local service,explicit=serviceMatch(s)
+    explicit=explicit or b or lpAsk or (asking and pickingContainer(s))
         or listed(s,A.db.extra) or (need and (lpContext or has(s,"boxes") or has(s,"box")))
-    if not service then return false,"no lockpicking request" end
+    if not (service or explicit) then
+        if direct or not asking then return false,"no lockpicking request" end
+        -- Only the broad public fallback excludes general recruitment language.
+        if anyWord(s,recruitment) or s:find(" lf[1-9]m ") or s:find(" lf[1-3]%dm ") then
+            return false,"group recruitment"
+        end
+        return true,"customer request",nil,boxes,"unknown",false
+    end
     if b and has(s,"wtb") and not (has(s,"open") or has(s,"opened") or has(s,"pick") or has(s,"picked") or s:find(" lockpick",1,true) or s:find(" unlock",1,true)) then
         return false,"buying an item"
     end
@@ -101,13 +113,13 @@ local function matchRequest(message,source,s)
         local linked={}
         for id in message:gmatch("|Hitem:(%d+)") do linked[tonumber(id)]=true end
         for _,box in ipairs(boxes) do
-            if box.need and linked[box.id] then return true,"customer request",box,boxes,"linked_item" end
+            if box.need and linked[box.id] then return true,"customer request",box,boxes,"linked_item",true end
             if box.need and not b.need then b=box end
         end
-        if b.need then return true,"customer request",b,boxes,"name" end
+        if b.need then return true,"customer request",b,boxes,"name",true end
     end
-    if need then return true,"customer request",{name="Lockbox",need=need,numeric=true},boxes,"numeric" end
-    return true,"customer request",b,boxes,"unknown"
+    if need then return true,"customer request",{name="Lockbox",need=need,numeric=true},boxes,"numeric",not not explicit end
+    return true,"customer request",b,boxes,"unknown",not not explicit
 end
 function A.match(message,source)
     return matchRequest(message,source,words(message))
@@ -459,7 +471,6 @@ local function sync(row)
                 A.Options.RefreshMarket()
                 row.savedTypes=row.listedBoxes
             end
-            if r.detection~="linked_item" and r.detection~="numeric" then r.need=row.listedBoxes[1].need end
             r.above=aboveSkill(row.listedBoxes,r.need,r.rank)
         end
     end
@@ -620,27 +631,26 @@ local function activeKeyword(row)
         and kw.opening==A.history.opening and not row.request.detached and time()-kw.at<=300
         and kw.ignore==A.db.adReplyIgnore and kw.ban==A.db.ban then return kw end
 end
--- An unknown type is expected on an ad or keyword reply. A known skill requirement
--- still needs a measured rank, and A.invite always verifies the location.
-local function automatic(row)
-    if not A.open or A.rows[row.key]~=row or row.attempts or row.triedInvite or row.filtered
+-- Check before declining a party prompt and again at dispatch. A first
+-- incoming invitation has no board entry yet. A.invite always requires one.
+local function automatic(row,reverse)
+    local partyFirst=reverse and row.source=="PARTY_INVITE"
+    if not A.open or (not partyFirst and A.rows[row.key]~=row) or row.attempts or row.triedInvite or row.filtered
         or row.request.invited or row.request.job or row.request.detached or A.db.blocked[row.key]
+        or (row.class and A.db.skipClasses[row.class])
         or A.away() or InCombatLockdown() or (IsInInstance and IsInInstance())
         or (A.trade and A.trade.key==row.key) or A.requestExpired(row,time()) then return false end
-    if row.reversing or (row.reverseDone and not row.reverseReady) then return false end
-    if row.reverseReady then
-        if not (A.db.autoInvite and A.db.reverseInvite) then return false end
-        local need=row.box and row.box.need
-        return not need or (A.skill() or 0)>=need
-    end
+    if row.reversing or (row.reverseDone and not reverse) then return false end
+    if reverse and not (A.db.autoInvite and A.db.reverseInvite) then return false end
     if row.source~="PARTY_INVITE" and not A.db.channels[row.source] then return false end
-    if activeKeyword(row) then
-        if not row.box or not row.box.need then return true end
-    elseif row.keywordOnly or row.adReply or row.keyword or not A.db.autoInvite or not row.box or not row.box.need then
-        return false
+    if not activeKeyword(row) then
+        if row.keywordOnly or row.adReply or row.keyword or not A.db.autoInvite then return false end
+        if not partyFirst and not (row.serviceSource and A.db.channels[row.serviceSource]) then return false end
     end
-    local rank=A.skill()
-    return rank and row.box.need<=rank
+    -- The card can show an unknown box when all known types are above
+    -- skill. Only a known in-range alternative can satisfy that request.
+    local need=(row.box and row.box.need) or row.request.need or row.previousNeed
+    return not need or (A.skill() or 0)>=need
 end
 local function inviteLocalReply(row,heard)
     local kw=activeKeyword(row)
@@ -652,7 +662,7 @@ local function inviteLocalReply(row,heard)
                 kw.warned=true
                 A.print("Cannot auto-invite "..row.name..". They are in "..row.zone.." and you are in "..here..".")
             end
-        elseif not kw.checked and automatic(row) and not (row.class and A.db.skipClasses[row.class]) then
+        elseif not kw.checked and automatic(row) then
             -- Serialize lookups with manual /who. The result must pass automatic checks again.
             if lookupBusy() then kw.queued=true return end
             kw.checked=true
@@ -678,7 +688,7 @@ function A.invite(row,manual)
         return
     end
     if not eligible(row) then if manual then A.print("Customer excluded or box above your skill.") end return end
-    if not manual and not automatic(row) then return end
+    if not manual and not automatic(row,row.reverseReady) then return end
     if A.invitePending(row,time()) then return end
     if full() then
         if A.db.useRaid and not IsInRaid() and UnitIsGroupLeader("player") then
@@ -1017,11 +1027,16 @@ local function updateBoxes(row,boxes,primary,detected,private,correction)
         row.listedBoxes=boxes
         row.privateBoxes=private
         row.boxNumericOnly=nil
-        r.detection=detected or "name"
-        r.need=primary and primary.need or boxes[1].need
-    elseif primary and primary.numeric and (not row.listedBoxes or correction) then
+        -- Keep the first known type unless a link or correction supersedes
+        -- it. A known type also takes priority over a numeric estimate.
+        local replace=correction or detected=="linked_item" or r.detection=="numeric"
+        if not r.need or (replace and primary and primary.need) then
+            r.detection=detected or "name"
+            r.need=primary and primary.need
+        end
+    elseif primary and primary.numeric and (not r.need or r.detection=="numeric" or correction) then
         row.box=primary row.boxNumericOnly=true
-        row.listedBoxes=nil r.types=nil
+        if correction then row.listedBoxes=nil r.types=nil end
         r.need=primary.need r.detection="numeric"
         r.above=aboveSkill(nil,r.need,r.rank)
     end
@@ -1046,7 +1061,7 @@ function A.hear(message,name,src,channel,guid,lineID)
         if recordCompetition(message,wording,name,src,k) then return end
         if A.db.advertisers[k] then return end
     end
-    local ok,reason,primary,boxes,detected=matchRequest(message,src,wording)
+    local ok,reason,primary,boxes,detected,explicit=matchRequest(message,src,wording)
     if not ok and not direct then return end
     local row=A.open and activeRow(k)
     local follow=direct and row
@@ -1115,14 +1130,21 @@ function A.hear(message,name,src,channel,guid,lineID)
             row={name=name,key=k}
             A.primeCustomer(row,true)
         else
+            -- A repost gets its own history entry. Keep the last known
+            -- requirement on this active card only, for invitation safety.
+            row.previousNeed=row.request.need or row.previousNeed
             row.box,row.listedBoxes,row.boxNumericOnly=nil,nil,nil
             row.keyword,row.keywordOnly=nil,nil
+            row.serviceSource=nil
             row.reply,row.whispered=nil,nil
         end
         row.request=rec row.source=src row.savedTypes=boxes
         if not direct then row.original=message end
     end
     showRow(row)
+    -- A whisper can confirm an existing request. Conversation alone cannot
+    -- grant or revoke permission, and a new public post starts afresh.
+    if explicit then row.serviceSource=src end
     if direct then
         rememberWhisper(row,message)
         if adMatch or keyword or (ignored and A.recentAd()) then row.keywordOnly=true end
@@ -1205,17 +1227,11 @@ end)
 -- A normal party invite can be the first contact. Only the outgoing invite
 -- needs a verified location. CanInvite can be false while the prompt is open.
 local function canReverse(r)
-    if not (A.open and A.db.autoInvite and A.db.reverseInvite) or A.away() or InCombatLockdown()
-        or r.triedInvite or r.attempts or r.waiting or r.request.invited or r.request.job or r.request.detached
-        or A.db.blocked[r.key] or full() or A.inGroup(r.key) or (r.class and A.db.skipClasses[r.class])
-        or (A.trade and A.trade.key==r.key) or time()-r.at>300
+    if r.waiting or full() or A.inGroup(r.key) or time()-r.at>300
         or not ((C_PartyInfo and C_PartyInfo.InviteUnit) or InviteUnit) then return false end
-    if r.source~="PARTY_INVITE" and not A.db.channels[r.source] then return false end
     if IsInGroup() and C_PartyInfo and C_PartyInfo.CanInvite and not C_PartyInfo.CanInvite() then return false end
-    local rank=A.skill()
-    A.updateFilter(r,rank)
-    if r.filtered or (r.box and r.box.need and (rank or 0)<r.box.need) then return false end
-    return r.source=="PARTY_INVITE" or r.source=="WHISPER" or r.source=="BN" or (r.box and r.box.need)
+    A.updateFilter(r,(A.skill()))
+    return automatic(r,true)
 end
 
 function A.finishReverse(r)

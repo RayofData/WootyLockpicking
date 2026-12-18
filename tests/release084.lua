@@ -71,15 +71,23 @@ return function(A,eq,fire,advance,objects,chat,invites)
     DeclineGroup=decline
     reset()
     A.db.autoInvite=true A.db.reverseInvite=true
+    -- A local LP request now qualifies on its own. Simulate a pending
+    -- prompt so the first possible send is still the deferred return invite.
+    C_PartyInfo.CanInvite=function() return false end
     whisper("Lena Elm","LP? I'm in IF")
-    incoming("Lena Elm") flush()
+    incoming("Lena Elm")
+    C_PartyInfo.CanInvite=nil
+    eq(#invites,base+1,"wait for the prompt to close")
+    flush()
     eq(invites[base+2],"Lena Elm","incoming invite after local whisper without named box")
     whisper("Nia Moss","Iron Lockbox in IF")
     eq(invites[base+3],"Nia Moss","standard invite unchanged")
     incoming("Nia Moss") flush()
     eq(#invites,base+3,"already sent stays sent")
+    C_PartyInfo.CanInvite=function() return false end
     whisper("Luna Ivy","LP? I'm in IF")
     incoming("Luna Ivy")
+    C_PartyInfo.CanInvite=nil
     A.db.blocked[key("Luna Ivy")]={}
     flush()
     eq(#invites,base+3,"recheck block during deferral")
