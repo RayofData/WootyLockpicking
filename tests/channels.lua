@@ -212,6 +212,7 @@ return function(A,eq,fire,objects,chat,invited,advance)
         incoming(key,key.." Seller",offer,full,zoneID,slot,base)
         incoming(key,key.." Buyer",request,full,zoneID,slot,base)
         incoming(key,key.." Boxes",question,full,zoneID,slot,base)
+        incoming(key,key.." Rogue","Any rogues around?",full,zoneID,slot,base)
         ads[key]=true
     end
     for _,key in ipairs({"YELL","SAY","GUILD","WHISPER"}) do
@@ -219,6 +220,7 @@ return function(A,eq,fire,objects,chat,invited,advance)
         incoming(nil,key.." Disabled Boxes",question,nil,nil,nil,nil,"CHAT_MSG_"..key)
         listen[key]=true
         incoming(key,key.." Boxes",question,nil,nil,nil,nil,"CHAT_MSG_"..key)
+        if key~="WHISPER" then incoming(key,key.." Rogue","Any rogue?",nil,nil,nil,nil,"CHAT_MSG_"..key) end
     end
     incoming(nil,"Community Buyer",question,"9. Trade",2,9,"Trade","CHAT_MSG_COMMUNITIES_CHANNEL")
     incoming(nil,"Community Stream",question,"9. Community:7218:5",2,9,"Community:7218:5")

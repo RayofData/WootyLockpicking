@@ -622,6 +622,8 @@ local function channelChecks(page,preferences)
     for _,v in ipairs(ns.channels) do check(page,v[2],preferences,v[1],.33) end
 end
 
+local firstInviteHelp="Automatically invite local customers who clearly request lockpicking. General questions like “Any rogue?” appear on the job board for manual follow-up. If requirements are known, at least one box must be within your skill. Ad replies require a configured keyword. No automatic retries."
+
 local function buildTargeting(page)
     local db=ns.db
     heading(page,"Where to Listen")
@@ -654,8 +656,7 @@ local function buildTargeting(page)
     field(page,"Auto-invite keywords",1,function() return db.inviteKeywords end,function(s) db.inviteKeywords=s end)
     note(page,"Separate entries with commas and press Enter. Leave blank to disable. Each whole word or phrase matches anywhere in a regular whisper, ignoring case. For example, ‘inv’ matches ‘INV please’ but skips ‘inventory’.",true)
     note(page,"|cffff6961Warning! Common words can spam people with unwanted invites.|r Use a distinctive phrase. With the shop open and Whispers on, keywords work independently of ads and other invite switches. An unknown location triggers a lookup. Only local customers get an invite.")
-    check(page,"Automatically send the first invite",db,"autoInvite",1,
-        "For ordinary requests, only local customers with a known box within your skill qualify. Ad replies require a keyword. No automatic retries.",cancelWaits)
+    check(page,"Automatically send the first invite",db,"autoInvite",1,firstInviteHelp,cancelWaits)
     check(page,"Decline incoming customer invitations",db,"reverseInvite",1,
         "During the response window, party invites create cards. This switch declines them without inviting back. Outside the window, enable automatic first invites too to decline and invite eligible local players back. This can include friends.")
     check(page,"Convert a full party to a raid when I lead it",db,"useRaid",1,
@@ -668,9 +669,9 @@ local function buildTargeting(page)
     heading(page,"Your keywords")
     note(page,"Separate phrases with commas. Press Enter to save. Test a line with /wlp test followed by the message.",true)
     field(page,"Extra lockpicking terms",1,function() return db.extra end,function(s) db.extra=s end)
-    note(page,"These words describe the service or item. "..ns.serviceHelp,true)
+    note(page,"These phrases identify lockpicking in a customer request and can qualify it for an automatic invite. "..ns.serviceHelp,true)
     field(page,"Extra buyer terms",1,function() return db.buy end,function(s) db.buy=s end)
-    note(page,"These words tell you someone wants help. For example, in ‘LF lockpicking’, LF is the buyer term and lockpicking is the service term. "..ns.buyerHelp,true)
+    note(page,"These phrases signal buyer intent. They cannot trigger an automatic invite on their own. In ‘LF lockpicking’, LF is the buyer term and lockpicking is the service term. "..ns.buyerHelp,true)
     field(page,"Ban words",1,function() return db.ban end,function(s) db.ban=s end)
     field(page,"Extra city aliases (example: sh = Stormwind City)",1,function() return db.cityAliases or "" end,function(s) db.cityAliases=s end)
     heading(page,"Muted advertisers")
@@ -866,8 +867,7 @@ local tourSteps={
         check(page,"Recognize whispers after my ads",ns.db,"adReplies",1)
         note(page,"Each ad starts a response window of two minutes by default. Every eligible whisper creates or updates a customer card. Adjust the duration in Targeting.")
         note(page,"Only Auto-invite keywords can trigger invites for ad replies. Keywords also work without an ad. The card appears before the location check.")
-        check(page,"Automatically send the first invite",ns.db,"autoInvite",1,
-            "For ordinary requests with a known local customer and a box within your skill. No automatic retries.")
+        check(page,"Automatically send the first invite",ns.db,"autoInvite",1,firstInviteHelp)
     end},
     {"Starting price and adverts",function(page)
         priceControl(page)

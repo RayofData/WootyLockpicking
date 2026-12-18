@@ -168,9 +168,11 @@ this addon's AD menu are recorded. Existing jobs keep their previous marks.
 
 INVITATIONS AND JOB HISTORY
 Ordinary first invitations default to manual. To enable them, use
-Targeting > Automatically send the first invite. This applies to ordinary
-requests from local customers with a known requirement within your skill.
-There are no automatic reinvites.
+Targeting > Automatically send the first invite. Local customers who clearly
+request lockpicking can qualify before they name a box. A public question
+like "Any rogue?" creates a card for manual follow-up. A later whisper like
+"I have 3 lockboxes" can qualify the same customer for an automatic invite.
+Ad replies still require a configured keyword. There are no automatic reinvites.
 When the game reports that someone is already grouped, their card displays
 Already grouped. The enabled group message is whispered once per queue card.
 The Invite button becomes available for a manual retry. A normal pending
@@ -253,9 +255,8 @@ RUN A JOB
    Target selects a nearby or grouped customer the client can resolve.
    When that player is your target, click Open trade to request a trade.
    Changing targets restores Target. The customer must be in range.
-   Invites require a recent matching city or zone. Ordinary automatic invites
-   also require a known box within your skill. Keyword invites can work
-   before the customer names their box.
+   Invites require a recent matching city or zone. If requirements are
+   known, at least one box must be within your skill for an automatic invite.
    A sent invitation changes Invite to Invited. After 30 seconds, Invite is
    available again. Joining changes it to In Party or In Raid. A failed
    attempt stays available. Only your own click can retry an invite.
