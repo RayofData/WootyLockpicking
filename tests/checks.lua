@@ -88,6 +88,7 @@ local units={player={"Joy","Keys",36}}
 UnitFullName=function(u) local v=units[u] if v then return v[1],v[2] end end
 UnitName=UnitFullName
 UnitClass=function(u) return "Rogue","ROGUE" end
+UnitIsAFK=function() return false end
 UnitLevel=function(u) return units[u] and units[u][3] end
 UnitExists=function(u) return units[u]~=nil end
 UnitIsPlayer=UnitExists
@@ -156,6 +157,10 @@ if arg[3] and arg[3]:match("^login:") then
     runSuite("updates.lua",fire,objects,chat,invited,mode)
     if mode=="fresh" then
         runSuite("channels.lua",fire,objects,chat,invited,advance)
+    elseif mode=="reload" then
+        runSuite("shop_prompts.lua",fire,advance,objects,chat,resizeText)
+    elseif mode=="skip" then
+        runSuite("afk_ads.lua",fire,advance,objects,chat)
     end
     print(mode.." login checks passed ("..checks..")")
     return

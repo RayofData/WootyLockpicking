@@ -103,7 +103,7 @@ function A.init(saved)
         saved.singleInvitePolicy=true
     end
     saved.retries=nil
-    local defaults={adReplies=true,adReplyIgnore="",
+    local defaults={adReplies=true,adReplyIgnore="",showShopInCities=true,
         autoInvite=false,inviteKeywords="",rogueSound="off",rogueChannel="SFX",sound=true,scale=1,ban="",extra="",buy="",useRaid=false,
         showPopup=true,minimap=true,minimapIcon="rogue",afkProtection=true,shortCityNames=false,price=0,soundID=5274,lockBar=false,markInParty=false,soundChannel="Master",hideHigh=true,hideAway=true,reverseInvite=false,raidMark=1,manualRank=0}
     for k,v in pairs(defaults) do if saved[k]==nil then saved[k]=v end end
@@ -275,12 +275,32 @@ function A.expand(key,row)
         skill=A.skill() or "?",box=b.name or "lockbox",need=b.need or "?",tip=A.money(row.tip),boxes=row.boxes or 0}
     return (A.db.messages[key] or ""):gsub("%%([%a]+)%%",function(k) return tostring(vars[k:lower()] or ("%"..k.."%")) end)
 end
-function A.send(line,kind,target)
+local function sendChat(...)
     local send=(C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
-    if not send or line=="" then return false end
+    if not send then return false end
+    local ok,result=pcall(send,...)
+    return ok and not A.IsSecret(result) and (result==nil or result==0 or result==true)
+end
+-- Only the manual advert path can request this empty chat command.
+function A.requestAFKClear()
+    -- Forever's /afk handler uses a separate leave confirmation in rated matches.
+    if C_PvP and C_PvP.IsInRatedMatchWithDeserterPenalty then
+        local ok,penalty=pcall(C_PvP.IsInRatedMatchWithDeserterPenalty)
+        if not ok or A.IsSecret(penalty) or penalty~=false then return false end
+    end
+    return A.isAFK()==true and sendChat("","AFK")
+end
+function A.validMessage(line)
+    if not A.text(line) or not line:find("%S") then return false end
     if #line>255 then A.print("Message exceeds the chat limit after filling its placeholders.") return false end
-    local ok,result=pcall(send,line,kind,nil,target)
-    if not ok or (result~=nil and result~=0 and result~=true) then A.print("The client declined the message.") return false end
+    return true
+end
+function A.send(line,kind,target,quiet)
+    if not A.validMessage(line) then return false end
+    if not sendChat(line,kind,nil,target) then
+        if not quiet then A.print("The client declined the message.") end
+        return false
+    end
     return true
 end
 function A.message(key,row)

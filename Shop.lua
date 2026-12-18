@@ -1453,17 +1453,95 @@ A.register("CHAT_MSG_BN_WHISPER",function(msg,_,_,_,_,_,_,_,_,_,lineID,guid,id,m
     local ok,_,address,playerGuid=pcall(battleNetCharacter,id,guid)
     if ok and address then A.hear(msg,address,"BN",nil,playerGuid,lineID) end
 end)
+-- Unknown is distinct from available. In particular, an empty AFK command
+-- can mark an available player away, so never guess before sending one.
+function A.isAFK()
+    if not UnitIsAFK then return end
+    local ok,afk=pcall(UnitIsAFK,"player")
+    if ok and not A.IsSecret(afk) and type(afk)=="boolean" then return afk end
+end
 function A.away()
-    if not A.db.afkProtection or not UnitIsAFK then return false end
-    local afk=UnitIsAFK("player")
-    return not A.IsSecret(afk) and afk
+    return A.db.afkProtection and A.isAFK()==true
+end
+local wasAFK,closedByAFK,pendingAdvert
+local confirmSeconds=2
+local afkFailure="Unable to leave AFK. Please leave AFK manually and try again."
+function A.cancelPendingAdvert()
+    local request=pendingAdvert
+    pendingAdvert=nil
+    if request and request.timer then request.timer:Cancel() end
+end
+A.register("PLAYER_LEAVING_WORLD",A.cancelPendingAdvert)
+
+-- Take the request out of circulation before opening the shop or sending chat.
+local function finishAdvert(request,confirmation)
+    if pendingAdvert~=request then return end
+    A.cancelPendingAdvert()
+    if not confirmation then A.print(afkFailure) return end
+    wasAFK,closedByAFK=false,false
+    request.ready(confirmation)
+end
+function A.prepareAdvert(ready)
+    if pendingAdvert then return end
+    local afk=A.isAFK()
+    if afk==nil then A.print(afkFailure) return end
+    wasAFK=afk
+    if not afk then
+        closedByAFK=false
+        ready()
+        return
+    end
+    A.dismissShopPrompt()
+    -- A flag event can fire inside the command. Finish on the original click
+    -- whenever the state is already confirmed as the command returns.
+    local request={ready=ready,requesting=true,deadline=GetTime()+confirmSeconds}
+    pendingAdvert=request
+    local accepted=A.requestAFKClear()
+    request.requesting=false
+    if pendingAdvert~=request then return end
+    if A.isAFK()==false then
+        finishAdvert(request,"immediate")
+    elseif not accepted then
+        finishAdvert(request)
+    elseif C_Timer.NewTimer then
+        request.timer=C_Timer.NewTimer(confirmSeconds,function()
+            if pendingAdvert==request then A.updateAFK() end
+        end)
+    end
+end
+function A.updateAFK()
+    local request=pendingAdvert
+    if request and request.requesting then return end
+    local afk=A.isAFK()
+    if request then
+        local now=GetTime()
+        if afk==false and now<=request.deadline then
+            finishAdvert(request,"delayed")
+            return false,false
+        end
+        if now<request.deadline then return afk,false end
+        finishAdvert(request)
+    end
+    if afk==nil then return end
+    local returned=wasAFK and not afk
+    -- Consume the closure once, even outside a city.
+    local offerOnReturn=returned and (closedByAFK or A.db.showShopInCities)
+    if returned then closedByAFK=false end
+    wasAFK=afk
+    if afk then
+        A.dismissShopPrompt()
+        if A.open and A.db.afkProtection then
+            A.setOpen(false)
+            closedByAFK=true
+            A.print("Shop closed because you went AFK.")
+        end
+    end
+    return afk,offerOnReturn
 end
 function A.closeIfAFK(unit)
-    if unit and unit~="player" then return end
-    if A.open and A.away() then
-        A.setOpen(false)
-        A.print("Shop closed because you went AFK.")
-    end
+    if A.IsSecret(unit) or (unit and unit~="player") then return end
+    local _,offerOnReturn=A.updateAFK()
+    if offerOnReturn and not A.open then A.onAFKReturn() end
 end
 A.register("PLAYER_FLAGS_CHANGED",A.closeIfAFK)
 function A.setOpen(on)
@@ -1472,7 +1550,13 @@ function A.setOpen(on)
         A.toggleDemo()
         if A.demo then return end
     end
-    if not on and A.closeShopPrompt then A.closeShopPrompt:Hide() end
+    if pendingAdvert then
+        -- A manual decision supersedes the pending ad and its return event.
+        A.cancelPendingAdvert()
+        wasAFK,closedByAFK=false,false
+    end
+    A.dismissShopPrompt()
+    if on then closedByAFK=false end
     if not on and A.open then A.clockShop() end
     if on and not A.open then A.clockAt=time() end
     if not on then A.clockAt=nil end

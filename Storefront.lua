@@ -5,37 +5,147 @@ local capitals={
     ["Stormwind City"]="Stormwind City",Stormwind="Stormwind City",Ironforge="Ironforge",
     Darnassus="Darnassus",Orgrimmar="Orgrimmar",Undercity="Undercity",["Thunder Bluff"]="Thunder Bluff"
 }
-local previous
-function A.inCapital()
-    return capitals[A.zone()]
+-- The zone text fallback can be a district while the real zone is loading.
+local function knownZone()
+    local zone
+    if GetRealZoneText then zone=A.text(GetRealZoneText()) else zone=A.zone() end
+    if not zone or zone==UNKNOWN or zone==UNKNOWNOBJECT or zone=="Unknown" or not zone:find("%S") then return end
+    return zone
 end
-local function askToClose(city)
-    local panel=A.closeShopPrompt
-    if not panel then
-        panel=U.panel("WootyLockpickingCloseShop",330,91,"DIALOG")
-        panel:SetPoint("CENTER",UIParent,"CENTER",0,135)
-        panel.title=U.line(panel,12,-12,308,"GameFontNormal")
-        U.line(panel,12,-34,308):SetText("Would you like to close your shop?")
-        panel.close=U.button(panel,"Close shop",12,-57,146,function() A.setOpen(false) end)
-        panel.stay=U.button(panel,"Keep open",169,-57,149,function() panel:Hide() end)
-        table.insert(UISpecialFrames,"WootyLockpickingCloseShop")
-        A.closeShopPrompt=panel
+function A.inCapital()
+    return capitals[knownZone()]
+end
+
+local previous,active,pendingReturn
+local function stopPrompt(panel)
+    active=nil
+    panel:SetScript("OnUpdate",nil)
+    panel.escape:Hide()
+end
+function A.dismissShopPrompt(source)
+    if not source then pendingReturn=nil end
+    if not active or (source and source~=active.source) then return end
+    local panel=active
+    stopPrompt(panel)
+    panel:Hide()
+end
+
+local function decide(panel,accept)
+    if active~=panel then return end
+    A.dismissShopPrompt()
+    if not accept or A.demo or A.isAFK()~=false then return end
+    local zone=knownZone()
+    if not zone then return end
+    if panel.source=="close" then
+        if A.open and capitals[zone]~=panel.city then A.setOpen(false) end
+    elseif not A.open and capitals[zone]==panel.city and (panel.source=="afk" or A.db.showShopInCities) then
+        A.setOpen(true)
+        if A.open then A.revealShop(false) end
     end
-    panel.title:SetText("You left "..city)
+end
+
+local function countdown(panel)
+    if active~=panel then return end
+    local left=math.ceil(panel.deadline-GetTime())
+    if left<=0 then decide(panel,panel.source=="close") return end
+    if left==panel.seconds then return end
+    panel.seconds=left
+    local action=panel.source=="close" and "closing" or "staying closed"
+    panel.countdown:SetText("Automatically "..action.." in "..left..(left==1 and " second." or " seconds."))
+end
+
+local openQuestion="Would you like to open your lockpicking shop?"
+local function fitPrompt(panel)
+    local question=U.Measure("GameFontHighlightSmall",openQuestion)
+    local timer=U.Measure("GameFontHighlightSmall","Automatically staying closed in 15 seconds.")
+    local width=math.max(306,question,timer)
+    panel:SetWidth(width+24)
+    panel.title:SetWidth(width)
+    panel.question:SetWidth(width)
+    panel.countdown:SetWidth(width)
+    local buttonWidth=math.floor((width-10)/2)
+    local action=panel.open or panel.close
+    action:SetWidth(buttonWidth)
+    panel.stay:SetWidth(buttonWidth)
+end
+U.OnFontsChanged(function()
+    if active then fitPrompt(active) end
+end)
+
+local function buildPrompt(closing)
+    local name=closing and "WootyLockpickingCloseShop" or "WootyLockpickingOpenShop"
+    local panel=U.panel(name,330,112,"FULLSCREEN_DIALOG")
+    panel:SetPoint("CENTER",UIParent,"CENTER",0,135)
+    panel.title=U.line(panel,12,-12,306,"GameFontNormal")
+    panel.question=U.line(panel,12,-34,306)
+    panel.question:SetText(closing and "Would you like to close your shop?" or openQuestion)
+    panel.countdown=U.line(panel,12,-55,306)
+    local action=U.button(panel,closing and "Close Shop" or "Open Shop",12,-78,148,function() decide(panel,true) end)
+    if closing then panel.close=action else panel.open=action end
+    panel.stay=U.button(panel,closing and "Keep Open" or "Stay Closed",170,-78,148,function() decide(panel,false) end)
+    panel.stay:ClearAllPoints()
+    panel.stay:SetPoint("TOPRIGHT",-12,-78)
+    -- Let WoW handle Escape without capturing keyboard input in combat.
+    -- Only a direct hide of this child while the prompt is visible counts.
+    panel.escape=CreateFrame("Frame",name.."Escape",panel)
+    panel.escape:SetAllPoints()
+    table.insert(UISpecialFrames,name.."Escape")
+    panel.escape:SetScript("OnHide",function(self)
+        if active==panel and not self:IsShown() and panel:IsVisible() then decide(panel,closing) end
+    end)
+    panel:SetScript("OnHide",function(self)
+        if active==self and not self:IsShown() then stopPrompt(self) end
+    end)
+    return panel
+end
+
+local function prompt(city,source)
+    A.dismissShopPrompt()
+    local key=source=="close" and "closeShopPrompt" or "openShopPrompt"
+    local panel=A[key] or buildPrompt(source=="close")
+    A[key]=panel
+    active=panel
+    panel.source,panel.city=source,city
+    panel.title:SetText((source=="close" and "You left " or "You are in ")..city..".")
+    fitPrompt(panel)
+    panel.deadline,panel.seconds=GetTime()+15,nil
+    countdown(panel)
+    panel:SetScript("OnUpdate",countdown)
+    panel.escape:Show()
     panel:Show()
 end
-function A.checkCapital()
-    local zone=A.zone()
-    if not zone or zone==UNKNOWN or zone==UNKNOWNOBJECT then return end
+
+local function updateCapital(afk,offerOnReturn)
+    -- A flag event can arrive before the loading screen supplies a zone.
+    if offerOnReturn and not A.open then pendingReturn=true end
+    local zone=knownZone()
+    if not zone then return end
     local from,here=previous,capitals[zone]
     previous=here
+    local returning=pendingReturn
+    pendingReturn=nil
     if here~=from then
-        if A.closeShopPrompt then A.closeShopPrompt:Hide() end
-        if here then A.revealShop(false) end
-        if from and A.open then askToClose(from) end
+        -- A stop outside on the way to another city doesn't reset the
+        -- original close deadline. A new departure can supersede it.
+        if active and (active.source~="close" or here==active.city) then
+            A.dismissShopPrompt()
+        elseif from and A.open and afk==false then
+            prompt(from,"close")
+        end
+    end
+    if here and not A.demo and (returning or (here~=from and A.db.showShopInCities)) then
+        local source=returning and "afk" or "city"
+        A.revealShop(false,source)
+        if not A.open and afk==false then prompt(here,source) end
     end
     if A.open then A.history.interval(true) end
     A.refresh()
+end
+function A.checkCapital()
+    updateCapital(A.updateAFK())
+end
+function A.onAFKReturn()
+    updateCapital(false,true)
 end
 A.register("ZONE_CHANGED_NEW_AREA",A.checkCapital)
 A.register("PLAYER_ENTERING_WORLD",A.checkCapital)

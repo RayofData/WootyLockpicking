@@ -33,6 +33,7 @@ return function(A,eq,fire,objects,chat,invites,mode)
         eq(WootyLockpickingProfile,nil,"no profile created for another class")
         eq(SlashCmdList.WOOTYLOCKPICKING,nil,"no slash command for another class")
         eq(WootyLockpickingBar,nil,"no shop for another class")
+        eq(A.openShopPrompt,nil,"no prompt for another class")
         eq(WootyLockpickingPick,nil,"no trade action for another class")
         eq(WootyLockpickingBags,nil,"no bag action for another class")
         eq(#chat+#invites,0,"non-rogue binding is silent")
@@ -56,6 +57,8 @@ return function(A,eq,fire,objects,chat,invites,mode)
             tip=200,boxes=1,trades={{id=4,at=time()-500,tip=200,box={name="Steel Lockbox",id=4637}}}}},
             mail={orders={{name="Test",key="test-forever",tip=2,units={{name="Iron Lockbox",id=4634,guid="test-mail"}}}},pending={}}}
         if mode=="reload" then WootyLockpickingProfile.adChannels={YELL=false,SERVICES=true} end
+        if mode=="skip" or mode=="unknown" then WootyLockpickingProfile.showShopInCities=false end
+        WootyLockpickingProfile.barHidden=mode=="skip" or mode=="upgrade"
     end
     local combat=busy
     InCombatLockdown=function() return combat end
@@ -68,6 +71,12 @@ return function(A,eq,fire,objects,chat,invites,mode)
         fire("PLAYER_REGEN_ENABLED")
     end
     eq(A.db.lastSeenVersion,current,"records displayed version")
+    local cities=mode~="skip" and mode~="unknown"
+    eq(A.db.showShopInCities,cities,"city default preserves saved false")
+    eq(A.bar:IsShown(),mode~="skip","city login respects saved visibility")
+    if mode~="reload" then
+        eq(A.openShopPrompt and A.openShopPrompt:IsShown() or false,cities,"opening offer at login")
+    end
     eq(A.db.tourDone,true,"tour offered once")
     eq(WootyLockpickingOptions~=nil and WootyLockpickingOptions:IsShown() or false,fresh,"tour only on fresh install")
     eq(WootyLockpickingNews~=nil,not fresh and mode~="reload","news on upgrade alone")

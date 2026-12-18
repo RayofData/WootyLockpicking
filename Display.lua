@@ -97,21 +97,54 @@ local function currentDestination(item)
         if now.kind==item.kind and now.id==item.id and now.name==item.name then return true end
     end
 end
+local function openForAdvert()
+    if A.open then A.dismissShopPrompt() else A.setOpen(true) end
+    A.revealShop(false)
+end
+-- A delayed flag event has no hardware click. Numbered channels and outdoor
+-- Say/Yell need one, and some Forever clients also restrict delayed Guild chat.
+local function canSendAfterClick(kind)
+    if kind=="PARTY" or kind=="RAID" then return true end
+    if (kind=="SAY" or kind=="YELL") and IsInInstance then
+        local ok,inside=pcall(IsInInstance)
+        return ok and not A.IsSecret(inside) and inside==true
+    end
+    return false
+end
+local function chooseChannelAgain()
+    if not InCombatLockdown() and adButton:IsVisible() and not menu:IsShown() then
+        pcall(A.adMenu)
+    end
+    A.print("AFK cleared. Select a channel to advertise.")
+end
 local function post(item)
     local kind=item.kind
     if remaining(item)>0 then return end
     if not currentDestination(item) then A.print("Channels changed. Open AD again.") return end
     local template=(kind=="SAY" or kind=="YELL") and "yell" or "ad"
     if A.demo then return end
-    if A.away() then A.print("Leave AFK before posting your advert.") return end
     if not A.db.enabled[template] then A.print("This advert is switched off in Messages.") return end
     local line=A.expand(template)
-    if A.send(line,kind,item.id) then
-        posted[item.destination]=time()
-        if not A.open then A.setOpen(true) end
-        A.revealShop(false)
-        A.history.ad(item.name or kind,template,line,item.destination,item.label)
-    end
+    if not A.validMessage(line) then return end
+    A.prepareAdvert(function(confirmation)
+        if A.demo then return end
+        if confirmation then
+            openForAdvert()
+            if not A.open then return end
+            if remaining(item)>0 or not currentDestination(item) or not A.db.enabled[template]
+                or A.expand(template)~=line or (confirmation=="delayed" and not canSendAfterClick(kind)) then
+                chooseChannelAgain()
+                return
+            end
+        end
+        if A.send(line,kind,item.id,confirmation~=nil) then
+            posted[item.destination]=time()
+            if not confirmation then openForAdvert() end
+            A.history.ad(item.name or kind,template,line,item.destination,item.label)
+        elseif confirmation then
+            chooseChannelAgain()
+        end
+    end)
 end
 -- The wait survives closing the shop, but the displayed age never does.
 local function channelTip(tip,item)
@@ -218,8 +251,8 @@ function A.adMenu()
         if not b then
             b=U.button(menu,"",4,-4,186,function(self,which)
                 if which=="RightButton" then return end
-                post(self.item)
                 menu:Hide()
+                post(self.item)
             end)
             bindFallbackTip(b)
             adItems[i]=b
@@ -486,9 +519,15 @@ function A.showBar(on)
     if not on and menu then menu:Hide() end
 end
 local pendingReveal,expandOnReveal
-function A.revealShop(expand)
+function A.cityPreferenceChanged(enabled)
+    if enabled then return end
+    if pendingReveal=="city" then pendingReveal=nil end
+    A.dismissShopPrompt("city")
+end
+function A.revealShop(expand,source)
     if InCombatLockdown() then
-        pendingReveal=true
+        -- A customer, manual action or AFK return takes priority over city entry.
+        if not pendingReveal or source~="city" then pendingReveal=source or "shop" end
         expandOnReveal=expandOnReveal or expand
         return
     end
@@ -516,6 +555,8 @@ function A.toggleDemo()
         if A.open or A.trade or next(A.rows) then
             A.print("Close the shop and finish any real requests first.") return
         end
+        A.cancelPendingAdvert()
+        A.dismissShopPrompt()
         local now=time()
         local zone=A.zone()
         local function sample(n,name,level,source,age,line,box)
@@ -750,7 +791,9 @@ A.register("UNIT_SPELLCAST_SUCCEEDED",function(unit,_,spell)
     if unit=="player" and spell==1804 and not A.trade then C_Timer.After(.2,A.bags) end
 end)
 A.register("PLAYER_REGEN_ENABLED",function()
-    if pendingReveal and (A.open or A.inCapital()) then A.revealShop(expandOnReveal) end
+    if pendingReveal=="city" then
+        if A.db.showShopInCities and A.inCapital() then A.revealShop(false) end
+    elseif pendingReveal and (A.open or A.inCapital()) then A.revealShop(expandOnReveal) end
     pendingReveal,expandOnReveal=nil,nil
     A.refresh() A.bags()
 end)

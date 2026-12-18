@@ -53,6 +53,7 @@ return function(A,eq,fire,advance,objects,chat,invites,units,resizeText)
             eq(visibleLine("most important options")~=nil,true,"setup overview")
             eq(visibleLine("pickpocketing")~=nil,true,"intro covers personal data")
         elseif i==2 then
+            eq(visibleLine("Show job bar and opening prompt in cities")~=nil,true,"tour shares city setting")
             click(element("Start tour over"))
             eq(visibleLine("(step 1 of 10)")~=nil,true,"restart returns to first tour page")
             click(element("Next"))
@@ -211,6 +212,7 @@ return function(A,eq,fire,advance,objects,chat,invites,units,resizeText)
     A.setOpen(true)
     eq(A.bar.switch.caption.txt,"Close Shop","open label")
     A.toggleDemo() eq(A.demo,nil,"demo blocked in real shop")
+    local originalAFK=UnitIsAFK
     UnitIsAFK=function() return true end
     fire("PLAYER_FLAGS_CHANGED","party1")
     eq(A.open,true,"ignore other players")
@@ -227,7 +229,8 @@ return function(A,eq,fire,advance,objects,chat,invites,units,resizeText)
     UnitIsAFK=function() return true end
     fire("PLAYER_FLAGS_CHANGED","player")
     eq(A.open,true,"AFK switch off")
-    UnitIsAFK=nil
+    UnitIsAFK=originalAFK
+    fire("PLAYER_FLAGS_CHANGED","player")
     local line="Is your lock resisting reality? Hire a 230-skill Rogue to whisper non-Euclidean truths to your boxes until they weep open."
     A.hear(line,"Seller Sample","TRADE","Trade")
     local row=card("Seller Sample")
