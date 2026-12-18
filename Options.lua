@@ -829,7 +829,9 @@ local function messageEditor(page,k)
 end
 local function afkControl(page)
     check(page,"Close the shop if I look AFK",ns.db,"afkProtection",1,
-        "Close when WoW marks me AFK, including /afk. I’ll open the shop myself when I return.",function() ns.closeIfAFK() end)
+        "Close the shop when WoW marks you AFK, including /afk. If this closes your shop, you’ll be asked whether to reopen it when you return in a supported city.",function() ns.closeIfAFK() end)
+    check(page,"Show job bar and opening prompt in cities",ns.db,"showShopInCities",1,
+        "Show the job bar and opening prompt when logging in, entering a supported city or returning from AFK in a city. Always prompt to reopen a shop closed by AFK protection while in a city.",ns.cityPreferenceChanged)
 end
 local function minimapControls(page,itemWidth)
     check(page,"Show minimap button",ns.db,"minimap",1,nil,function(v) if ns.mini then ns.mini:SetShown(v) end end)
